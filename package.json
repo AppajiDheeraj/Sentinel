@@ -1,0 +1,14 @@
+{
+  "name": "sentinel",
+  "private": true,
+  "packageManager": "npm@12.2.3",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @sentinel/web",
+    "build": "npm run build --workspace @sentinel/web",
+    "start": "npm run start --workspace @sentinel/web"
+  }
+}

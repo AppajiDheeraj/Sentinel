@@ -1,0 +1,11 @@
+{
+  "name": "@sentinel/engine",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "@chat-adapter/slack": "^4.49.0",
+    "ai": "^7.1.10",
+    "chat": "^4.49.0",
+    "workflow": "^5.13.0"
+  }
+}
