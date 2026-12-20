@@ -10,11 +10,11 @@ contract SentinelMandate is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     enum Status {
-        None, 
-        Active, 
-        Paused, 
-        Revoked, 
-        Closed 
+        None,
+        Active,
+        Paused,
+        Revoked,
+        Closed
     }
 
     enum Reason {
@@ -31,13 +31,13 @@ contract SentinelMandate is ReentrancyGuard {
     }
 
     struct Mandate {
-        address owner; 
-        address agent; 
-        bytes32 channelId; 
-        uint256 budget; 
-        uint256 perPaymentCap; 
-        uint256 spent; 
-        uint64 expiresAt; 
+        address owner;
+        address agent;
+        bytes32 channelId;
+        uint256 budget;
+        uint256 perPaymentCap;
+        uint256 spent;
+        uint64 expiresAt;
         uint16 maxPayments;
         uint16 paymentsMade;
         Status status;
@@ -50,9 +50,8 @@ contract SentinelMandate is ReentrancyGuard {
         uint256 budget;
         uint256 perPaymentCap;
         uint16 maxPayments;
-        uint64 duration; 
+        uint64 duration;
     }
-
 
     uint256 public constant MAX_PAYEES = 20;
     uint64 public constant MIN_DURATION = 1 hours;
@@ -66,7 +65,6 @@ contract SentinelMandate is ReentrancyGuard {
     mapping(uint256 => address[]) private _payees;
     mapping(uint256 => mapping(address => bool)) private _isPayee;
 
-
     event MandateCreated(
         uint256 indexed id,
         address indexed owner,
@@ -78,6 +76,7 @@ contract SentinelMandate is ReentrancyGuard {
         uint64 expiresAt
     );
     event PayeeAllowed(uint256 indexed id, address indexed payee);
+
     event Paid(
         uint256 indexed id,
         address indexed payee,
@@ -90,7 +89,6 @@ contract SentinelMandate is ReentrancyGuard {
     event AgentChanged(uint256 indexed id, address indexed oldAgent, address indexed newAgent);
     event MandateEnded(uint256 indexed id, Status status, uint256 refunded);
 
-
     error ZeroAddress();
     error InvalidAgent();
     error BadPayeeList();
@@ -101,6 +99,8 @@ contract SentinelMandate is ReentrancyGuard {
     error NotAgent();
     error NotExpired();
     error WrongState();
+    error UnexpectedReceivedAmount();
+
     error NoSuchMandate();
     error MandatePausedError();
     error MandateEndedError();
@@ -110,7 +110,6 @@ contract SentinelMandate is ReentrancyGuard {
     error OverPaymentCap();
     error PaymentLimitReached();
     error OverBudget();
-
 
     constructor(IERC20 token_) {
         if (address(token_) == address(0)) revert ZeroAddress();
@@ -125,7 +124,7 @@ contract SentinelMandate is ReentrancyGuard {
         uint256 perPaymentCap,
         uint16 maxPayments,
         uint64 duration
-    ) external returns (uint256 id) {
+    ) external nonReentrant returns (uint256 id) {
         id = _create(Terms(channelId, agent, payees, budget, perPaymentCap, maxPayments, duration));
     }
 
@@ -135,7 +134,8 @@ contract SentinelMandate is ReentrancyGuard {
         uint8 v,
         bytes32 r,
         bytes32 s
-    ) external returns (uint256 id) {
+    ) external nonReentrant returns (uint256 id) {
+
         try IERC20Permit(address(token)).permit(msg.sender, address(this), t.budget, deadline, v, r, s) {} catch {}
         id = _create(t);
     }
@@ -177,7 +177,9 @@ contract SentinelMandate is ReentrancyGuard {
             id, msg.sender, t.agent, t.channelId, t.budget, t.perPaymentCap, t.maxPayments, expiresAt
         );
 
+        uint256 balBefore = token.balanceOf(address(this));
         token.safeTransferFrom(msg.sender, address(this), t.budget);
+        if (token.balanceOf(address(this)) - balBefore != t.budget) revert UnexpectedReceivedAmount();
     }
 
     function pay(uint256 id, address to, uint256 amount, bytes32 reasonHash) external nonReentrant {
