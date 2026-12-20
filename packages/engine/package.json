@@ -15,7 +15,8 @@
   "exports": {
     "./agents": "./src/agents.ts",
     "./mandate": "./src/mandate.ts",
-    "./slack": "./src/slack.ts"
+    "./slack": "./src/slack.ts",
+    "./purchases": "./src/purchases.ts"
   },
   "type": "module"
 }

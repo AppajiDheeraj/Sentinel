@@ -1,20 +1,34 @@
+import { randomUUID } from "node:crypto";
 import { decide } from "@sentinel/engine/agents";
-import { parseQuote } from "@sentinel/engine/mandate";
+import { parsePaymentQuote } from "@sentinel/engine/purchases";
 import { createSentinelSlack } from "@sentinel/engine/slack";
-import { getRun, start } from "workflow/api";
+import { getRun, resumeHook, start } from "workflow/api";
 import { purchaseWorkflow } from "./purchase-workflow";
+import { registerSetup } from "./slack-setup";
 
-const help = "Tell me what you want to buy, or send `quote <payee address> <amount in token base units>` on the first line and optional vendor context below. Reply with `@Sentinel status` in the same thread to check the latest run.";
+const help = "Reply to a Sentinel task with @Sentinel and your purchasing request. Use @Sentinel quote <wallet> <amount in USDC> for a payment proposal, or @Sentinel status.";
 
 function registerSlack() {
   const bot = createSentinelSlack();
-  if (!bot) return;
+  const { SLACK_OWNER_USER_ID: owner, SLACK_CHANNEL_ID: channel } = process.env;
+  if (!bot || !owner || !channel) return;
 
   const slack = bot.getAdapter("slack");
+  registerSetup(bot, owner, channel);
+
+  bot.onAction(["sentinel_approve", "sentinel_decline"], async (event) => {
+    const { channel: dmChannel } = slack.decodeThreadId(event.threadId);
+    if (event.user.userId !== owner || !dmChannel.startsWith("D") || !event.value?.startsWith("sentinel-payment-")) return;
+    try {
+      await resumeHook(event.value, event.actionId === "sentinel_approve");
+    } catch {
+      await slack.postMessage(event.threadId, "This approval is no longer available. Check the original payment request.");
+    }
+  });
+
   bot.onNewMention(async (thread, message) => {
-    if (message.author.isBot !== false || message.author.isSystem
-      || message.author.userId !== process.env.SLACK_OWNER_USER_ID
-      || slack.decodeThreadId(thread.id).channel !== process.env.SLACK_CHANNEL_ID) return;
+    if (message.author.isBot !== false || message.author.isSystem || message.author.userId !== owner
+      || slack.decodeThreadId(thread.id).channel !== channel) return;
 
     const raw = message.raw as { text?: string };
     const request = (raw.text ?? message.text).replace(`<@${slack.botUserId}>`, "").trim();
@@ -23,20 +37,30 @@ function registerSlack() {
 
     let pending: Awaited<ReturnType<typeof thread.post>> | undefined;
     try {
-      const quote = parseQuote(request);
-      if (quote.kind === "invalid") return void await thread.post(help);
+      const state = await thread.state;
+      if (!state?.task) return void await thread.post("Open Sentinel’s Home tab to create a task, then reply in that task’s thread.");
+      if (/^status\b/i.test(request) || state.task.expiresAt <= Date.now()) {
+        const status = state.task.expiresAt <= Date.now() ? "expired"
+          : state.runId ? await getRun(state.runId).status : "ready";
+        return void await thread.post(`Task status: ${status}.`);
+      }
 
-      const decision = quote.kind === "quote" ? { intent: "purchase" } : await decide(request);
-      if (decision.intent === "help") return void await thread.post(help);
-      if (decision.intent === "status") {
-        const state = await thread.state;
-        if (!state?.runId) return void await thread.post("There is no purchase run in this thread.");
-        const status = await getRun(state.runId).status;
-        return void await thread.post(`Latest purchase run: ${status}.`);
+      const isQuote = /^quote\b/i.test(request);
+      const quote = isQuote ? parsePaymentQuote(request) : undefined;
+      if (isQuote && !quote) return void await thread.post(help);
+      if (!quote) {
+        const decision = await decide(request);
+        if (decision.intent === "help") return void await thread.post(help);
+        if (decision.intent === "status") {
+          const status = state.runId ? await getRun(state.runId).status : "ready";
+          return void await thread.post(`Task status: ${status}.`);
+        }
       }
 
       pending = await thread.post("Sentinel is reviewing this request.");
-      const run = await start(purchaseWorkflow, [request, thread.id, pending.id]);
+      const token = `sentinel-payment-${randomUUID()}`;
+      const run = await start(purchaseWorkflow, [{ request, task: state.task, owner,
+        threadId: thread.id, messageId: pending.id, quote, token }], quote ? { hook: { token } } : {});
       pending = undefined;
       await thread.setState({ runId: run.runId });
     } catch {

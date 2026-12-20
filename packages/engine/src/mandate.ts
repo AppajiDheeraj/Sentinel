@@ -1,4 +1,8 @@
-import { createPublicClient, http, isAddress, maxUint256, parseAbi } from "viem";
+import {
+  BaseError, ContractFunctionRevertedError, RpcRequestError, createPublicClient,
+  http, isAddress, maxUint256, parseAbi, toFunctionSelector, zeroHash,
+} from "viem";
+import type { PaymentQuote } from "./purchases";
 
 export function parseQuote(request: string) {
   const [line] = request.split("\n");
@@ -41,4 +45,51 @@ export async function checkMandate(quote: Quote) {
     return "Contract check unavailable. The RPC call failed.";
   }
   return "Contract check unavailable. The contract returned an unexpected verdict.";
+}
+
+// The demo invokes pay through eth_call after approval. The contract remains the source of the verdict.
+const paymentAbi = parseAbi([
+  "function pay(uint256 id, address to, uint256 amount, bytes32 reasonHash)",
+  "error NoSuchMandate()",
+  "error MandatePausedError()",
+  "error MandateEndedError()",
+  "error MandateExpired()",
+  "error PayeeNotInMandate()",
+  "error ZeroAmount()",
+  "error OverPaymentCap()",
+  "error PaymentLimitReached()",
+  "error OverBudget()",
+  "error NotAgent()",
+]);
+
+export async function simulatePayment(quote: PaymentQuote, mandateId?: string) {
+  const { SENTINEL_RPC_URL: rpc, SENTINEL_MANDATE_ADDRESS: address, SENTINEL_AGENT_ADDRESS: account } = process.env;
+  const id = mandateId || process.env.SENTINEL_MANDATE_ID;
+  if (!rpc || !address || !isAddress(address) || !account || !isAddress(account)
+    || !id || !/^\d{1,78}$/.test(id) || BigInt(id) === BigInt(0) || BigInt(id) > maxUint256) {
+    return "Contract simulation unavailable. Configure the RPC, mandate contract, mandate ID, and agent address.";
+  }
+
+  try {
+    const client = createPublicClient({ transport: http(rpc, { timeout: 8_000, retryCount: 0 }) });
+    const code = await client.getCode({ address });
+    if (!code || code === "0x") return "Contract simulation unavailable. No contract was found at the configured address.";
+    await client.simulateContract({
+      address, account, abi: paymentAbi, functionName: "pay",
+      args: [BigInt(id), quote.payee, BigInt(quote.amount), zeroHash],
+    });
+    return "The contract accepted the simulated payment.";
+  } catch (error) {
+    const revert = error instanceof BaseError
+      ? error.walk(cause => cause instanceof ContractFunctionRevertedError
+        || (cause instanceof RpcRequestError && typeof cause.data === "string" && /^0x[\da-f]{8}$/i.test(cause.data)))
+      : undefined;
+    if (revert instanceof ContractFunctionRevertedError || revert instanceof RpcRequestError) {
+      const selector = revert instanceof RpcRequestError ? revert.data : undefined;
+      const code = revert instanceof ContractFunctionRevertedError ? revert.data?.errorName
+        : paymentAbi.find(item => item.type === "error" && toFunctionSelector(`${item.name}()`) === selector)?.name;
+      return `The contract refused the simulated payment${code ? ` (${code})` : ""}.`;
+    }
+    return "Contract simulation unavailable. The RPC call failed.";
+  }
 }
