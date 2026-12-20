@@ -67,18 +67,18 @@ export async function simulatePayment(quote: PaymentQuote, mandateId?: string) {
   const id = mandateId || process.env.SENTINEL_MANDATE_ID;
   if (!rpc || !address || !isAddress(address) || !account || !isAddress(account)
     || !id || !/^\d{1,78}$/.test(id) || BigInt(id) === BigInt(0) || BigInt(id) > maxUint256) {
-    return "Contract simulation unavailable. Configure the RPC, mandate contract, mandate ID, and agent address.";
+    return { status: "unavailable", message: "Configure the RPC, mandate contract, mandate ID, and agent address." } as const;
   }
 
   try {
     const client = createPublicClient({ transport: http(rpc, { timeout: 8_000, retryCount: 0 }) });
     const code = await client.getCode({ address });
-    if (!code || code === "0x") return "Contract simulation unavailable. No contract was found at the configured address.";
+    if (!code || code === "0x") return { status: "unavailable", message: "No contract was found at the configured address." } as const;
     await client.simulateContract({
       address, account, abi: paymentAbi, functionName: "pay",
       args: [BigInt(id), quote.payee, BigInt(quote.amount), zeroHash],
     });
-    return "The contract accepted the simulated payment.";
+    return { status: "passed", message: "The contract accepted the simulated payment." } as const;
   } catch (error) {
     const revert = error instanceof BaseError
       ? error.walk(cause => cause instanceof ContractFunctionRevertedError
@@ -88,8 +88,8 @@ export async function simulatePayment(quote: PaymentQuote, mandateId?: string) {
       const selector = revert instanceof RpcRequestError ? revert.data : undefined;
       const code = revert instanceof ContractFunctionRevertedError ? revert.data?.errorName
         : paymentAbi.find(item => item.type === "error" && toFunctionSelector(`${item.name}()`) === selector)?.name;
-      return `The contract refused the simulated payment${code ? ` (${code})` : ""}.`;
+      return { status: "rejected", message: `The contract refused the simulated payment${code ? ` (${code})` : ""}.` } as const;
     }
-    return "Contract simulation unavailable. The RPC call failed.";
+    return { status: "unavailable", message: "The contract RPC call failed." } as const;
   }
 }

@@ -1,0 +1,234 @@
+"use client";
+
+import { PanelLeft, PanelRight, Plus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AgentAvatar, FaceStack } from "./Avatar";
+import { api, ApiError, type TaskDetail, type TaskInput, type TaskSummary } from "./api";
+import { Composer } from "./Composer";
+import { RightPanel, type PanelMode } from "./RightPanel";
+import { Sidebar } from "./Sidebar";
+import { useThemePref } from "./theme";
+import { Transcript } from "./Transcript";
+
+// Slack can change a task at any time, so the dashboard polls: quickly while a run is moving, slowly otherwise.
+const FAST = 2_500;
+const SLOW = 10_000;
+
+function isBusy(detail: TaskDetail | undefined, awaiting: boolean) {
+  if (!detail) return false;
+  return awaiting || Object.values(detail.runs).some((r) => r.status === "working" || r.status === "approval");
+}
+
+/** A dashboard message is answered once anything from Sentinel lands after it. */
+function isAwaiting(detail: TaskDetail | undefined, sentAt: number | null) {
+  if (!detail || sentAt === null || Date.now() - sentAt > 90_000) return false;
+  return !detail.log.some((e) => e.at >= sentAt && (e.kind === "bot" || e.kind === "run"));
+}
+
+export function Dashboard() {
+  const [theme, setTheme] = useThemePref();
+  const [tasks, setTasks] = useState<TaskSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<TaskDetail | undefined>();
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [panel, setPanel] = useState<PanelMode | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+
+  useEffect(() => setPanel(window.innerWidth > 1180 ? "view" : null), []);
+
+  const handle = useCallback((e: unknown) => {
+    if (e instanceof ApiError && e.status === 401) return window.location.reload();
+    setError(e instanceof Error ? e.message : "Something went wrong.");
+  }, []);
+
+  const loadTasks = useCallback(async () => {
+    try {
+      const { tasks } = await api.tasks();
+      setTasks(tasks);
+      setError(null);
+      setActiveId((id) => id ?? tasks[0]?.id ?? null);
+    } catch (e) {
+      handle(e);
+    } finally {
+      setLoading(false);
+    }
+  }, [handle]);
+
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
+  const loadDetail = useCallback(async (id: string) => {
+    try {
+      const { task } = await api.task(id);
+      // Ignore a slow response for a thread the owner already left.
+      if (activeIdRef.current === id) setDetail(task);
+    } catch (e) {
+      handle(e);
+    }
+  }, [handle]);
+
+  useEffect(() => {
+    void loadTasks();
+    const timer = setInterval(() => document.visibilityState === "visible" && loadTasks(), 15_000);
+    return () => clearInterval(timer);
+  }, [loadTasks]);
+
+  const awaiting = isAwaiting(detail, sentAt);
+  const busy = isBusy(detail, awaiting);
+  useEffect(() => {
+    if (!activeId) return setDetail(undefined);
+    if (detail?.id !== activeId) {
+      setDetail(undefined);
+      void loadDetail(activeId);
+    }
+    const timer = setInterval(() => document.visibilityState === "visible" && loadDetail(activeId), busy ? FAST : SLOW);
+    return () => clearInterval(timer);
+  }, [activeId, busy, loadDetail, detail?.id]);
+
+  // Keep the newest message in view unless the user scrolled up to read.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && pinned.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [detail?.log.length, detail?.runs, awaiting]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const select = (id: string) => {
+    setActiveId(id);
+    setSentAt(null);
+    setNavOpen(false);
+    pinned.current = true;
+    if (panel === "edit" || panel === "create") setPanel("view");
+  };
+
+  const send = async (text: string) => {
+    if (!activeId) return false;
+    try {
+      const at = Date.now();
+      await api.send(activeId, text);
+      setSentAt(at);
+      pinned.current = true;
+      await loadDetail(activeId);
+      return true;
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Message not sent.");
+      return false;
+    }
+  };
+
+  const decide = async (runId: string, approve: boolean) => {
+    if (!activeId) return;
+    setDeciding(runId);
+    try {
+      await api.decide(activeId, runId, approve);
+      setToast(approve ? "Approved. Sentinel is running the contract simulation." : "Rejected. No contract call was made.");
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Decision not recorded.");
+    } finally {
+      setDeciding(null);
+      await loadDetail(activeId);
+    }
+  };
+
+  const create = async (input: TaskInput) => {
+    const { id } = await api.create(input);
+    await loadTasks();
+    select(id);
+    setPanel("view");
+    setToast("Task created and posted to Slack.");
+  };
+
+  const update = async (input: TaskInput) => {
+    if (!activeId) return;
+    await api.update(activeId, input);
+    await Promise.all([loadDetail(activeId), loadTasks()]);
+    setPanel("view");
+    setToast("Task updated in both Slack and the dashboard.");
+  };
+
+  const signOut = async () => {
+    await api.signOut().catch(() => undefined);
+    window.location.reload();
+  };
+
+  const startNew = () => {
+    setPanel("create");
+    setNavOpen(false);
+  };
+
+  const expired = !!detail && detail.task.expiresAt <= Date.now();
+  const active = tasks.find((t) => t.id === activeId);
+
+  return (
+    <div className="app" data-panel={panel ? "" : undefined} data-nav={navOpen || undefined}>
+      <Sidebar tasks={tasks} loading={loading} activeId={activeId} onSelect={select} onNew={startNew} theme={theme} onTheme={setTheme} onSignOut={signOut} />
+      <div className="nav-scrim" onClick={() => setNavOpen(false)} />
+      <main className="chat">
+        <header className="chat-header">
+          <button className="icon-btn nav-toggle" aria-label="Open task threads" onClick={() => setNavOpen(true)}>
+            <PanelLeft size={18} />
+          </button>
+          <AgentAvatar id="sentinel" size={24} working={busy} />
+          <h1 className="chat-title">{detail?.task.description ?? active?.task.description ?? "Sentinel"}</h1>
+          <span className="tag">{detail ? (expired ? "Expired" : detail.status) : "Purchasing within your limits"}</span>
+          <span className="spacer" />
+          <button className="icon-btn round" aria-label={panel ? "Hide task details" : "Show task details"} aria-pressed={!!panel} onClick={() => setPanel((p) => (p ? null : "view"))}>
+            <PanelRight size={18} />
+          </button>
+        </header>
+        <div className="chat-scroll" ref={scroller} onScroll={(e) => {
+          const el = e.currentTarget;
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+        }}>
+          {error ? (
+            <div className="start">
+              <div className="card notice" role="alert"><div><div className="notice-title">Dashboard unavailable</div><div className="notice-text">{error}</div></div></div>
+            </div>
+          ) : detail ? (
+            <Transcript detail={detail} awaiting={awaiting} deciding={deciding} onDecide={decide} />
+          ) : activeId ? (
+            <div className="start"><span className="shimmer">Loading the thread…</span></div>
+          ) : !loading ? (
+            <Start onNew={startNew} />
+          ) : null}
+        </div>
+        <Composer
+          placeholder={!detail ? "Pick or create a task first" : expired ? "This task has expired" : "Message Sentinel about this task"}
+          disabled={!detail || expired}
+          onSend={send}
+        />
+      </main>
+      {panel && <div className="panel-scrim" onClick={() => setPanel(null)} />}
+      {panel && (
+        <RightPanel mode={panel} detail={detail} onMode={setPanel} onCreate={create} onUpdate={update} onClose={() => setPanel(null)} />
+      )}
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
+
+function Start({ onNew }: { onNew: () => void }) {
+  return (
+    <div className="start">
+      <div className="start-hero">
+        <div className="start-avatar"><AgentAvatar id="sentinel" size={72} asleep /></div>
+        <h2>Hi, I'm Sentinel.</h2>
+        <p>Give me a purchasing task with a budget, a per-payment cap, and verified vendors. I'll plan it, review quotes with my crew, and bring you only the payments that need your approval. Your mandate contract has the final say.</p>
+        <div className="start-crew">
+          <FaceStack ids={["sentinel", "planner", "scout", "negotiator", "guardian", "verifier"]} size={20} />
+          <span>Sentinel and five specialists</span>
+        </div>
+      </div>
+      <button className="btn primary start-cta" onClick={onNew}><Plus size={16} /> Set up a task</button>
+    </div>
+  );
+}

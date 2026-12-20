@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import "./globals.css";
+import "./wallet.css";
 
 export const metadata: Metadata = {
-  title: "Sentinel",
+  title: "Wallet setup · Sentinel",
   description: "AI-assisted purchasing within limits you set.",
 };
 

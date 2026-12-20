@@ -1,0 +1,85 @@
+"use client";
+
+import { LogOut, Monitor, Moon, Search, SquarePen, Sun, Wallet } from "lucide-react";
+import { useState } from "react";
+import { AgentAvatar } from "./Avatar";
+import type { TaskSummary } from "./api";
+import type { ThemePref } from "./theme";
+
+const STATUS_DOT: Record<string, string> = {
+  "Approval needed": "warn", "Needs attention": "warn", "Review in progress": "accent",
+  "Simulation passed": "success", "Plan ready": "success", "Simulation rejected": "danger", "Outside task limits": "danger",
+};
+
+function when(at: number) {
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTheme, onSignOut }: {
+  tasks: TaskSummary[];
+  loading: boolean;
+  activeId: string | null;
+  onSelect: (id: string) => void;
+  onNew: () => void;
+  theme: ThemePref;
+  onTheme: (t: ThemePref) => void;
+  onSignOut: () => void;
+}) {
+  const [q, setQ] = useState("");
+  const shown = tasks.filter((t) => t.task.description.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <aside className="sidebar" aria-label="Task threads">
+      <div className="sidebar-top">
+        <label className="search">
+          <Search size={16} />
+          <input placeholder="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tasks" />
+        </label>
+        <button className="icon-btn round" aria-label="New task" title="New task" onClick={onNew}>
+          <SquarePen size={17} />
+        </button>
+      </div>
+      <div className="sidebar-section">Task threads</div>
+      <nav className="session-list">
+        {loading && tasks.length === 0 && <div className="session-empty"><span className="shimmer">Loading tasks…</span></div>}
+        {!loading && shown.length === 0 && (
+          <div className="session-empty">{tasks.length ? "No matches" : "Each task gets its own Slack thread. Your first one will appear here."}</div>
+        )}
+        {shown.map((t) => {
+          const expired = t.task.expiresAt <= Date.now();
+          const dot = expired ? undefined : STATUS_DOT[t.status];
+          return (
+            <button key={t.id} className="session" aria-current={t.id === activeId || undefined} onClick={() => onSelect(t.id)}>
+              <AgentAvatar id="sentinel" size={36} asleep={expired} />
+              <span className="session-main">
+                <span className="session-top">
+                  <span className="session-title">{t.task.description}</span>
+                  <span className="session-time">{when(t.updatedAt)}</span>
+                </span>
+                <span className="session-bottom">
+                  <span className="session-preview">{expired ? "Expired" : t.preview}</span>
+                  {dot && <span className={`dot ${dot}`} aria-label={t.status} />}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+      <div className="sidebar-foot">
+        <span className="foot-links">
+          <a className="icon-btn" href="/wallet" aria-label="Wallet setup" title="Wallet setup"><Wallet size={16} /></a>
+          <button className="icon-btn" aria-label="Sign out" title="Sign out" onClick={onSignOut}><LogOut size={16} /></button>
+        </span>
+        <div className="segmented" role="radiogroup" aria-label="Theme">
+          {([["system", <Monitor size={14} key="m" />], ["light", <Sun size={14} key="s" />], ["dark", <Moon size={14} key="d" />]] as const).map(([v, icon]) => (
+            <button key={v} role="radio" aria-checked={theme === v} aria-label={`${v} theme`} onClick={() => onTheme(v)}>
+              {icon}
+            </button>
+          ))}
+        </div>
+      </div>
+    </aside>
+  );
+}
