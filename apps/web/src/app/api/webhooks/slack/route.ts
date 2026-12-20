@@ -1,0 +1,10 @@
+import { after } from "next/server";
+import { sentinelSlack } from "../../../../server/slack";
+
+export async function POST(request: Request) {
+  if (!sentinelSlack) return new Response("Slack is unavailable.", { status: 503 });
+
+  return sentinelSlack.webhooks.slack(request, {
+    waitUntil: (task) => after(() => task),
+  });
+}
