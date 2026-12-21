@@ -2,6 +2,7 @@
 
 // Agent mascots rendered with the bloub engine (src/bloub/, MIT, github.com/jeremy-prt/bloub).
 // The engine is clock-free: engine.sample(t) returns the SVG paths for time t; this file only draws them.
+import Image from "next/image";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CREW } from "./crew";
 import { mixHex, COLOR_BY_ID, SHAPE_BY_ID } from "./bloub/skins";
@@ -37,7 +38,14 @@ const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-
 
 type Props = { id: AgentId; size: number; working?: boolean; asleep?: boolean; typing?: boolean };
 
-export function AgentAvatar({ id, size, working, asleep, typing }: Props) {
+export function AgentAvatar(props: Props) {
+  if (props.id === "sentinel") {
+    return <Image className="face sentinel-mark" src="/sentinel-cloud.png" alt="" width={props.size} height={props.size} unoptimized />;
+  }
+  return <SpecialistAvatar {...props} />;
+}
+
+function SpecialistAvatar({ id, size, working, asleep, typing }: Props) {
   const crew = CREW[id];
   const dark = useIsDark();
   const paper = dark ? PAPER.dark : PAPER.light;

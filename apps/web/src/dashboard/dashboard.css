@@ -124,6 +124,10 @@ code, .mono { font-family: var(--pai-mono); font-size: 12px; }
 /* ---------- faces ---------- */
 
 .face { display: block; flex-shrink: 0; overflow: visible; }
+:root[data-theme="dark"] .sentinel-mark { filter: invert(1); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sentinel-mark { filter: invert(1); }
+}
 
 .face-stack { display: inline-flex; align-items: center; }
 .face-stack-item { display: inline-flex; margin-left: -5px; border-radius: 9999px; }

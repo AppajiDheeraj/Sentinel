@@ -63,5 +63,5 @@ button.secondary { background: transparent; border-color: var(--line); color: va
 .feedback { color: #ffd5a0; font-size: .875rem; line-height: 1.5; }
 
 .wordmark { display: inline-flex; align-items: center; gap: .65rem; }
-.wordmark img { background: #f2f3f4; border-radius: .5rem; }
+.wordmark img { filter: invert(1); }
 .site-nav { display: flex; gap: 1.25rem; }
