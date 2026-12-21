@@ -1,6 +1,6 @@
 # Sentinel
 
-Sentinel keeps purchasing tasks in Slack. Each task has a thread with its own confirmed vendor wallets, USDC budget, cap, payment count, and active duration. The browser page connects a wallet and displays its public address. It does not create mandates or sign transactions.
+Sentinel keeps purchasing tasks in Slack. Each task has a thread with its own confirmed vendor wallets, USDC budget, cap, payment count, and active duration. The web dashboard at `/` is a second client for the same tasks. It lists every task thread, shows one Sentinel conversation per task, and lets the owner create or edit a task's limits and verified vendors, send requests, and approve or reject payment proposals. The wallet page at `/wallet` displays a connected wallet's public address. Neither page creates mandates or signs transactions.
 
 [Project overview and pitch deck](docs/README.md)
 
@@ -27,12 +27,25 @@ Open [localhost:3000](http://localhost:3000). Use `npm run build` to verify the 
 
 For an on-chain verdict on Base Sepolia or your chosen testnet, obtain the RPC URL from your provider and the deployed contract address, mandate ID, and authorized agent's **public address** from Ashlesh. Set `SENTINEL_RPC_URL`, `SENTINEL_MANDATE_ADDRESS`, `SENTINEL_MANDATE_ID`, and `SENTINEL_AGENT_ADDRESS`. Each thread can specify a different existing mandate ID in its setup form. For the demo, pick mandates with matching task limits and vendor wallets. The setup form saves Slack task limits and does not create or modify a blockchain mandate.
 
+## Web dashboard
+
+Set `SENTINEL_DASHBOARD_PASSWORD` and open the app's base URL. The dashboard needs the same Slack and Redis settings as the Slack app, because each task's identity is its Slack thread:
+
+- Tasks created on the dashboard are posted to the configured channel, and tasks created in Slack appear on the dashboard.
+- Edits to a task's limits or vendors update the Slack task card and post a note in the thread.
+- Dashboard messages are mirrored into the Slack thread and run through the same workflow as an `@Sentinel` mention.
+- Approve and Reject resume the same approval as the private Slack DM. Whichever client acts first wins, and the other one sees the result.
+
+The dashboard polls every 2.5 seconds while a run is active and every 10 seconds otherwise. Approval from either client only runs the contract simulation. The mandate contract still rejects disallowed payees, exceeded caps or counts, and expired mandates.
+
 ## Judge walkthrough
 
-1. As the configured owner, open **Apps → Sentinel → Home → Set up a task**. Enter the task and limits, add one `Vendor name | 0xWallet` per line, and confirm you checked each full receiving address. Each submission starts a separate channel thread.
+1. As the configured owner, open **Apps → Sentinel → Home → Set up a task**. Enter a one-line task and the spending limits. Choose **Next**, then enter each vendor name and full receiving wallet. Use **Add vendor** beneath the fields to save each vendor. Select **Next** to review the task and create it in the configured channel. Each task gets its own thread and appears under **Recent tasks** in Sentinel Home.
 2. Reply in the thread with `@Sentinel Plan this purchase` to see the Planner and Scout. Reply `@Sentinel status` to view the most recent run's state.
-3. Send `@Sentinel quote <wallet> 160` in that thread to review a 160 USDC payment proposal. Add seller context on the following lines. The Negotiator and Guardian review the proposal, and Sentinel DMs the owner a private Approve or Decline card. Approval expires after at most 30 minutes and can never outlive the task.
-4. Decline to stop before a contract call. Approve to simulate the existing contract's `pay` function. Test both an approved wallet and an unlisted wallet. An approval cannot override a contract revert or the thread's limits. The Verifier summarizes the recorded result, and the proposal message becomes the thread's attempt receipt. Simulations move zero USDC and consume zero payment slots.
+3. Send `@Sentinel quote <wallet> 10` in that thread to review a 10 USDC payment proposal. Add seller context on the following lines. The Negotiator and Guardian review the proposal, and Sentinel DMs the owner a private Approve or Reject card. Approval expires after at most 30 minutes and can never outlive the task.
+4. Reject to stop before a contract call. Approve to simulate the existing contract's `pay` function. Test both an approved wallet and an unlisted wallet. An approval cannot override a contract revert or the thread's limits. The Verifier summarizes the recorded result, and the proposal message becomes the thread's attempt receipt. Simulations move zero USDC and consume zero payment slots.
+
+The cloud avatar was exported from [Bloub](https://bloub.vercel.app/).
 
 ## Agent responsibilities
 
