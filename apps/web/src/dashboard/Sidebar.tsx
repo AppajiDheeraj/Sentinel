@@ -1,7 +1,7 @@
 "use client";
 
-import { LogOut, Monitor, Moon, Search, SquarePen, Sun, Wallet } from "lucide-react";
-import { useState } from "react";
+import { LogOut, Monitor, Moon, Search, SquarePen, Sun, Wallet, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { AgentAvatar } from "./Avatar";
 import type { TaskSummary } from "./api";
 import type { ThemePref } from "./theme";
@@ -18,7 +18,7 @@ function when(at: number) {
     : date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTheme, onSignOut }: {
+export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTheme, onSignOut, open, onClose }: {
   tasks: TaskSummary[];
   loading: boolean;
   activeId: string | null;
@@ -27,11 +27,19 @@ export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTh
   theme: ThemePref;
   onTheme: (t: ThemePref) => void;
   onSignOut: () => void;
+  open: boolean;
+  onClose: () => void;
 }) {
   const [q, setQ] = useState("");
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) close.current?.focus();
+  }, [open]);
   const shown = tasks.filter((t) => t.task.description.toLowerCase().includes(q.toLowerCase()));
   return (
-    <aside className="sidebar" aria-label="Task threads">
+    <aside id="task-threads" className="sidebar" aria-label="Task threads" onKeyDown={event => {
+      if (open && event.key === "Escape") onClose();
+    }}>
       <div className="sidebar-top">
         <label className="search">
           <Search size={16} />
@@ -41,6 +49,9 @@ export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTh
           <SquarePen size={17} />
         </button>
       </div>
+      {open && <button ref={close} type="button" className="icon-btn nav-close" aria-label="Close task threads" onClick={onClose}>
+        <X size={18} />
+      </button>}
       <div className="sidebar-section">Task threads</div>
       <nav className="session-list">
         {loading && tasks.length === 0 && <div className="session-empty"><span className="shimmer">Loading tasks…</span></div>}

@@ -1,10 +1,11 @@
 import type { View as SlackView } from "@slack/types";
 import { randomUUID } from "node:crypto";
-import { addVendor, parseTaskDetails, usdc, type Task, type TaskDetails } from "@sentinel/engine/purchases";
+import { addVendor, parseTaskDetails, usdc, usdcDecimal, type Task, type TaskDetails } from "@sentinel/engine/purchases";
 import {
   CardText, Modal, slackText, slackThreadLink, taskLimits, TextInput,
 } from "@sentinel/engine/slack";
-import { publishTask, readTask, taskIds, type Bot } from "./tasks";
+import { InputError, parseVendors, patchTaskDetails } from "./task-input";
+import { deleteTask, publishTask, readTask, taskIds, updateTask, type Bot } from "./tasks";
 
 type Draft = { details: TaskDetails; vendors: Task["vendors"] };
 const draftTtl = 30 * 60 * 1000;
@@ -248,6 +249,75 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
     } finally {
       await store.releaseLock(lock);
     }
+  });
+
+  function taskInChannel(id: string | undefined): id is string {
+    return !!id && id.startsWith(`slack:${channel}:`) && /^slack:[^:]+:\d+\.\d+$/.test(id);
+  }
+
+  bot.onAction(["sentinel_edit_task", "sentinel_manage_vendors", "sentinel_delete_task"], async event => {
+    if (event.user.userId !== owner || slack.decodeThreadId(event.threadId).channel !== channel) return;
+    const id = event.value || slack.encodeThreadId({ channel, threadTs: event.messageId });
+    if (!taskInChannel(id)) return;
+    const task = (await bot.thread(id).state)?.task;
+    if (!task) return;
+    if (event.actionId === "sentinel_edit_task") {
+      await event.openModal(Modal({
+        callbackId: "sentinel_edit_task", privateMetadata: id, title: "Edit purchasing task", submitLabel: "Save changes",
+        children: [
+          TextInput({ id: "description", label: "Task description", initialValue: task.description, maxLength: 150 }),
+          TextInput({ id: "budget", label: "Total budget (USDC)", initialValue: usdcDecimal(task.budget) }),
+          TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: usdcDecimal(task.cap) }),
+          TextInput({ id: "count", label: "Allowed payments", initialValue: String(task.count) }),
+          TextInput({ id: "hours", label: "Reset duration (hours)", optional: true, placeholder: "Leave blank to keep current expiry" }),
+        ],
+      }));
+    } else if (event.actionId === "sentinel_manage_vendors") {
+      await event.openModal(Modal({
+        callbackId: "sentinel_manage_vendors", privateMetadata: id, title: "Manage approved vendors", submitLabel: "Save vendors",
+        children: [TextInput({ id: "vendors", label: "One Vendor name | 0xWallet per line", multiline: true, maxLength: 2800,
+          initialValue: task.vendors.map(vendor => `${vendor.name} | ${vendor.wallet}`).join("\n") })],
+      }));
+    } else {
+      await event.openModal(Modal({
+        callbackId: "sentinel_confirm_delete", privateMetadata: id, title: "Delete purchasing task?", submitLabel: "Delete task",
+        children: [CardText("This removes the purchasing task from Slack and the dashboard.")],
+      }));
+    }
+  });
+
+  bot.onModalSubmit("sentinel_edit_task", async event => {
+    const id = event.privateMetadata;
+    if (event.user.userId !== owner || !taskInChannel(id)) return { action: "close" };
+    try {
+      await updateTask(bot, id, owner, task => ({ ...task, ...patchTaskDetails(task, event.values) }), "slack");
+    } catch (error) {
+      if (error instanceof InputError) return { action: "errors", errors: error.errors };
+      throw error;
+    }
+    return { action: "close" };
+  });
+
+  bot.onModalSubmit("sentinel_manage_vendors", async event => {
+    const id = event.privateMetadata;
+    if (event.user.userId !== owner || !taskInChannel(id)) return { action: "close" };
+    const entries = (event.values.vendors ?? "").split(/\r?\n/).filter(line => line.trim()).map(line => line.split("|"));
+    if (entries.some(entry => entry.length !== 2)) {
+      return { action: "errors", errors: { vendors: "Use one Vendor name | 0xWallet line per vendor." } };
+    }
+    try {
+      const vendors = parseVendors(entries.map(([name, wallet]) => ({ name, wallet })));
+      await updateTask(bot, id, owner, task => ({ ...task, vendors }), "slack");
+    } catch (error) {
+      if (error instanceof InputError) return { action: "errors", errors: { vendors: error.message } };
+      throw error;
+    }
+    return { action: "close" };
+  });
+
+  bot.onModalSubmit("sentinel_confirm_delete", async event => {
+    if (event.user.userId === owner && taskInChannel(event.privateMetadata)) await deleteTask(bot, event.privateMetadata);
+    return { action: "close" };
   });
 
   bot.onAction("sentinel_task_details", async (event) => {

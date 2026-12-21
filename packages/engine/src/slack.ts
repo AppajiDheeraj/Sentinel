@@ -45,7 +45,12 @@ export function taskCard(task: Task, owner: string) {
       taskLimits(task, "Active until", `<!date^${expires}^{date_short_pretty} at {time}|${fallback}>`),
       CardText(`*Approved vendors*\n${slackText(task.vendors.map(v => v.name).join(", ")).slice(0, 2000)}`),
       CardText("Tag Sentinel in this thread to request a purchasing plan or review a vendor quote."),
-      Actions([Button({ id: "sentinel_task_details", label: "View approved vendors", visibleTo: [owner] })]),
+      Actions([
+        Button({ id: "sentinel_task_details", label: "View approved vendors", visibleTo: [owner] }),
+        Button({ id: "sentinel_edit_task", label: "Edit task", visibleTo: [owner] }),
+        Button({ id: "sentinel_manage_vendors", label: "Manage vendors", visibleTo: [owner] }),
+        Button({ id: "sentinel_delete_task", label: "Delete task", style: "danger", visibleTo: [owner] }),
+      ]),
     ],
   });
 }
@@ -63,6 +68,18 @@ export function reviewCard(title: string, summary: string, proposal?: PaymentQuo
         visibleTo: link.owner ? [link.owner] : undefined })])] : []),
     ],
   });
+}
+
+export async function readStoredTask(threadId: string) {
+  const bot = createSentinelSlack();
+  if (!bot) throw new Error("Sentinel Slack is unavailable.");
+  const store = bot.getState();
+  await store.connect();
+  try {
+    return (await bot.thread(threadId).state)?.task;
+  } finally {
+    await store.disconnect();
+  }
 }
 
 export async function editSlackReport(threadId: string, messageId: string, card: CardElement) {
@@ -105,10 +122,16 @@ function redisState(url?: string) {
   return createRedisState({ url, keyPrefix: "sentinel" });
 }
 
-export async function saveTaskProgress(messageId: string, progress: TaskProgress) {
+export const approvalKey = (messageId: string) => `sentinel:approval:${messageId}`;
+
+export async function saveTaskProgress(messageId: string, progress: TaskProgress, approval?: { token: string; deadline: number }) {
   const state = redisState(process.env.REDIS_URL);
   await state.connect();
   try {
+    if (approval) {
+      const ttl = approval.deadline - Date.now();
+      if (ttl > 0) await state.set(approvalKey(messageId), approval.token, ttl);
+    }
     await state.set(`sentinel:progress:${messageId}`, progress, 30 * 24 * 60 * 60 * 1000);
   } finally {
     await state.disconnect();

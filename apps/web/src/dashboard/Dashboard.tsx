@@ -37,6 +37,11 @@ export function Dashboard() {
   const [toast, setToast] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelMode | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const navToggle = useRef<HTMLButtonElement>(null);
+  const closeNav = () => {
+    setNavOpen(false);
+    navToggle.current?.focus();
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -93,7 +98,7 @@ export function Dashboard() {
   // Keep the newest message in view unless the user scrolled up to read.
   useEffect(() => {
     const el = scroller.current;
-    if (el && pinned.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (el && pinned.current) el.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }, [detail?.log.length, detail?.runs, awaiting]);
 
   useEffect(() => {
@@ -105,7 +110,7 @@ export function Dashboard() {
   const select = (id: string) => {
     setActiveId(id);
     setSentAt(null);
-    setNavOpen(false);
+    if (navOpen) closeNav();
     pinned.current = true;
     if (panel === "edit" || panel === "create") setPanel("view");
   };
@@ -170,11 +175,11 @@ export function Dashboard() {
 
   return (
     <div className="app" data-panel={panel ? "" : undefined} data-nav={navOpen || undefined}>
-      <Sidebar tasks={tasks} loading={loading} activeId={activeId} onSelect={select} onNew={startNew} theme={theme} onTheme={setTheme} onSignOut={signOut} />
-      <div className="nav-scrim" onClick={() => setNavOpen(false)} />
+      <Sidebar tasks={tasks} loading={loading} activeId={activeId} onSelect={select} onNew={startNew} theme={theme} onTheme={setTheme} onSignOut={signOut} open={navOpen} onClose={closeNav} />
+      <div className="nav-scrim" aria-hidden onClick={closeNav} />
       <main className="chat">
         <header className="chat-header">
-          <button className="icon-btn nav-toggle" aria-label="Open task threads" onClick={() => setNavOpen(true)}>
+          <button ref={navToggle} className="icon-btn nav-toggle" aria-label="Open task threads" aria-expanded={navOpen} aria-controls="task-threads" onClick={() => setNavOpen(true)}>
             <PanelLeft size={18} />
           </button>
           <AgentAvatar id="sentinel" size={24} working={busy} />

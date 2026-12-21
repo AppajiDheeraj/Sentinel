@@ -1,7 +1,7 @@
 import { resumeHook } from "workflow/api";
-import type { TaskProgress } from "@sentinel/engine/slack";
+import { approvalKey, type TaskProgress } from "@sentinel/engine/slack";
 import { api, dashboard, DashboardError, threadId } from "../../../../../server/dashboard";
-import { approvalKey, progressKey, readTask } from "../../../../../server/tasks";
+import { progressKey, readTask } from "../../../../../server/tasks";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -22,6 +22,6 @@ export async function POST(request: Request, { params }: Context) {
     } catch {
       throw new DashboardError("This approval is no longer available.", 409);
     }
-    await store.delete(approvalKey(runId));
+    await store.delete(approvalKey(runId)).catch(error => console.error("Could not clear used approval", runId, error));
   }, request);
 }

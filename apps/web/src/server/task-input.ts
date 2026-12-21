@@ -1,4 +1,4 @@
-import { addVendor, parseTaskDetails, usdc, type Task } from "@sentinel/engine/purchases";
+import { addVendor, parseTaskDetails, usdcDecimal, type Task } from "@sentinel/engine/purchases";
 import { DashboardError } from "./dashboard";
 
 // Dashboard forms reuse the Slack setup validators, so both clients accept exactly the same limits.
@@ -42,15 +42,10 @@ export function parseDetails(input: TaskInput, keepExpiry?: number) {
   return { ...details, mandateId: details.mandateId || undefined, expiresAt };
 }
 
-export function describeChange(before: Task, after: Task) {
-  const changes = [
-    before.description !== after.description && "description",
-    before.budget !== after.budget && `budget ${usdc(after.budget)}`,
-    before.cap !== after.cap && `per-payment cap ${usdc(after.cap)}`,
-    before.count !== after.count && `${after.count} allowed payments`,
-    before.expiresAt !== after.expiresAt && "active duration",
-    before.mandateId !== after.mandateId && "mandate ID",
-    JSON.stringify(before.vendors) !== JSON.stringify(after.vendors) && `${after.vendors.length} approved vendors`,
-  ].filter(Boolean);
-  return changes.length ? `Updated ${changes.join(", ")}.` : "No changes.";
+export function patchTaskDetails(task: Task, input: TaskInput) {
+  if (["description", "budget", "cap", "count", "hours", "mandateId"].every(key => !Object.hasOwn(input, key))) return {};
+  return parseDetails({
+    description: task.description, budget: usdcDecimal(task.budget), cap: usdcDecimal(task.cap),
+    count: String(task.count), mandateId: task.mandateId, ...input,
+  }, task.expiresAt);
 }

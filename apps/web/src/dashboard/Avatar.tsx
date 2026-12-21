@@ -2,7 +2,7 @@
 
 // Agent mascots rendered with the bloub engine (src/bloub/, MIT, github.com/jeremy-prt/bloub).
 // The engine is clock-free: engine.sample(t) returns the SVG paths for time t; this file only draws them.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CREW } from "./crew";
 import { mixHex, COLOR_BY_ID, SHAPE_BY_ID } from "./bloub/skins";
 import { EXPRESSION_BY_ID } from "./bloub/expressions";
@@ -49,7 +49,12 @@ export function AgentAvatar({ id, size, working, asleep, typing }: Props) {
 
   const engine = useRef<BotEngine>(null);
   engine.current ??= new BotEngine(RAYON, want, SHAPE_BY_ID.get(crew.shape)?.radii ?? null, EXPRESSION_BY_ID.get(asleep ? "somnolent" : "neutre") ?? null);
-  const [frame, setFrame] = useState<BotFrame>(() => engine.current!.sample(0));
+  const [animatedFrame, setFrame] = useState<BotFrame>(() => engine.current!.sample(0));
+  const staticFrame = useMemo(() => still ? new BotEngine(RAYON, want,
+    SHAPE_BY_ID.get(crew.shape)?.radii ?? null,
+    EXPRESSION_BY_ID.get(asleep ? "somnolent" : "neutre") ?? null).sample(0) : null,
+  [want, crew.shape, asleep]);
+  const frame = staticFrame ?? animatedFrame;
   const clock = useRef(0);
 
   useEffect(() => {

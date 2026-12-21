@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PaymentQuote, Task } from "@sentinel/engine/purchases";
+import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import { Card, CardText, slackText, taskCard, type createSentinelSlack, type RunStatus, type TaskProgress, type ThreadState } from "@sentinel/engine/slack";
 import { getRun } from "workflow/api";
 
@@ -25,7 +25,6 @@ const taskTtl = 30 * 24 * 60 * 60 * 1000;
 export const taskListKey = (channel: string) => `sentinel:tasks:${channel}`;
 const logKey = (threadId: string) => `sentinel:log:${threadId}`;
 export const progressKey = (messageId: string) => `sentinel:progress:${messageId}`;
-export const approvalKey = (messageId: string) => `sentinel:approval:${messageId}`;
 
 export function slackThreadUrl(threadId: string) {
   const [, channel, root] = threadId.split(":");
@@ -123,21 +122,49 @@ export async function publishTask(bot: Bot, channel: string, owner: string, task
 }
 
 /** Replace a task's limits or vendors, then refresh the Slack task card so both clients match. */
-export async function updateTask(bot: Bot, id: string, owner: string, change: (task: Task) => Task, summary: string) {
+export async function updateTask(bot: Bot, id: string, owner: string, change: (task: Task) => Task, source: "slack" | "web" = "web") {
   const store = bot.getState();
   const lock = await store.acquireLock(`sentinel:task-lock:${id}`, 15_000);
   if (!lock) throw new Error("Another update is in progress. Try again.");
   try {
     const thread = bot.thread(id);
     const current = (await thread.state as ThreadState | null)?.task;
-    if (!current) throw new Error("Task not found.");
+    if (!current) return;
     const task = change(current);
+    const summary = describeChange(current, task);
+    if (summary === "No changes.") return { task: current, summary };
     await thread.setState({ task });
     const slack = bot.getAdapter("slack");
     await slack.editMessage(id, slack.decodeThreadId(id).threadTs, taskCard(task, owner));
-    await thread.post(Card({ children: [CardText(slackText(`Updated from the dashboard: ${summary}`))] }));
+    await thread.post(Card({ children: [CardText(slackText(`${source === "slack" ? "Updated in Slack" : "Updated from the dashboard"}: ${summary}`))] }));
     await appendLog(bot, id, { kind: "event", text: summary });
-    return task;
+    return { task, summary };
+  } finally {
+    await store.releaseLock(lock);
+  }
+}
+
+export function describeChange(before: Task, after: Task) {
+  const changes = [
+    before.description !== after.description && "description",
+    before.budget !== after.budget && `budget ${usdc(after.budget)}`,
+    before.cap !== after.cap && `per-payment cap ${usdc(after.cap)}`,
+    before.count !== after.count && `${after.count} allowed payments`,
+    before.expiresAt !== after.expiresAt && "active duration",
+    before.mandateId !== after.mandateId && "mandate ID",
+    JSON.stringify(before.vendors) !== JSON.stringify(after.vendors) && `${after.vendors.length} approved vendors`,
+  ].filter(Boolean);
+  return changes.length ? `Updated ${changes.join(", ")}.` : "No changes.";
+}
+
+export async function deleteTask(bot: Bot, id: string) {
+  const store = bot.getState();
+  const lock = await store.acquireLock(`sentinel:task-lock:${id}`, 15_000);
+  if (!lock) throw new Error("Another update is in progress. Try again.");
+  try {
+    await bot.thread(id).setState({}, { replace: true });
+    const slack = bot.getAdapter("slack");
+    await slack.deleteMessage(id, slack.decodeThreadId(id).threadTs);
   } finally {
     await store.releaseLock(lock);
   }

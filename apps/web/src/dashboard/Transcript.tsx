@@ -36,7 +36,7 @@ function Typing() {
   return (
     <div className="row bot enter">
       <span className="row-avatar"><AgentAvatar id="sentinel" size={28} typing /></span>
-      <div className="bubble bubble-bot typing" aria-label="Sentinel is thinking">
+      <div className="bubble bubble-bot typing" role="img" aria-label="Sentinel is thinking">
         <span className="typing-dots"><span /><span /><span /></span>
       </div>
     </div>

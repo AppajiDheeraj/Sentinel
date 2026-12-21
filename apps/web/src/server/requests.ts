@@ -4,7 +4,7 @@ import { parsePaymentQuote } from "@sentinel/engine/purchases";
 import { reviewCard, type ThreadState } from "@sentinel/engine/slack";
 import { start } from "workflow/api";
 import { purchaseWorkflow } from "./purchase-workflow";
-import { appendLog, approvalKey, progressKey, readTask, reply, type Bot } from "./tasks";
+import { appendLog, progressKey, readTask, reply, type Bot } from "./tasks";
 
 export const help = "Ask Sentinel for a purchasing plan, or send quote <wallet> <amount in USDC> for a payment proposal. Send status for the latest run.";
 
@@ -45,12 +45,10 @@ export async function handleRequest(bot: Bot, threadId: string, owner: string, r
     await store.set(progressKey(messageId), { title: "Review in progress", detail: summary, status: "working", summary, quote, updatedAt: Date.now() }, 30 * 24 * 60 * 60 * 1000);
     await appendLog(bot, threadId, { kind: "run", id: messageId, quote });
     const token = `sentinel-payment-${randomUUID()}`;
-    // The dashboard resumes the same approval hook as the Slack DM, so it looks the token up by run.
-    if (quote) await store.set(approvalKey(messageId), token, 31 * 60 * 1000);
     const run = await start(purchaseWorkflow, [{ request, task: state.task, owner,
       threadId, messageId, quote, token }], quote ? { hook: { token } } : {});
     pending = undefined;
-    await thread.setState({ runId: run.runId, messageId });
+    await thread.setState({ runId: run.runId, messageId }).catch(error => console.error("Could not save queued run", run.runId, error));
   } catch {
     if (pending) {
       const failed = "Sentinel could not queue this request. Try again.";

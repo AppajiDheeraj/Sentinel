@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { sentinelSlack } from "./slack";
 
 // The dashboard can approve payments, so only the owner may use it. Slack checks the owner's member ID;
 // the browser proves ownership with SENTINEL_DASHBOARD_PASSWORD, stored as an HMAC in an httpOnly cookie.
@@ -42,6 +41,7 @@ export class DashboardError extends Error {
 /** Resolve the owner's Slack-backed task store for an API request, or throw a response-ready error. */
 export async function dashboard() {
   if (!await isOwner()) throw new DashboardError("Sign in to the Sentinel dashboard.", 401);
+  const { sentinelSlack } = await import("./slack");
   const { SLACK_OWNER_USER_ID: owner, SLACK_CHANNEL_ID: channel } = process.env;
   if (!sentinelSlack || !owner || !channel) {
     throw new DashboardError("Connect Slack and Redis to use the dashboard. See the README setup steps.", 503);

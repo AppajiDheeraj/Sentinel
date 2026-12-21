@@ -33,10 +33,18 @@ export function TaskForm({ task, onSubmit, onCancel }: { task?: TaskDetail["task
     setSaving(true);
     setErrors({});
     setFailure(null);
+    const rows = values.vendors.map((vendor, index) => ({ vendor, index }))
+      .filter(({ vendor }) => vendor.name.trim() || vendor.wallet.trim());
     try {
-      await onSubmit({ ...values, vendors: values.vendors.filter((v) => v.name.trim() || v.wallet.trim()) });
+      await onSubmit({ ...values, vendors: rows.map(({ vendor }) => vendor) });
     } catch (error) {
-      if (error instanceof ApiError && error.errors) setErrors(error.errors);
+      if (error instanceof ApiError && error.errors) {
+        setErrors(Object.fromEntries(Object.entries(error.errors).map(([field, message]) => {
+          const match = /^(vendorName|vendorWallet)_(\d+)$/.exec(field);
+          const row = match && rows[Number(match[2])];
+          return [row ? `${match[1]}_${row.index}` : field, message];
+        })));
+      }
       else setFailure(error instanceof Error ? error.message : "Something went wrong. Try again.");
     } finally {
       setSaving(false);
@@ -71,19 +79,20 @@ export function TaskForm({ task, onSubmit, onCancel }: { task?: TaskDetail["task
           <div key={i} className="vendor-edit">
             <div className="vendor-edit-inputs">
               <input value={vendor.name} placeholder="Vendor name" aria-label={`Vendor ${i + 1} name`} maxLength={80}
-                aria-invalid={!!errors[`vendorName_${i}`] || undefined} onChange={(e) => setVendor(i, "name", e.target.value)} />
+                aria-invalid={!!errors[`vendorName_${i}`] || undefined} aria-describedby={errors[`vendorName_${i}`] ? `${uid}-vendorName-${i}` : undefined} onChange={(e) => setVendor(i, "name", e.target.value)} />
               <input className="mono" value={vendor.wallet} placeholder="0x… receiving wallet" aria-label={`Vendor ${i + 1} wallet`} maxLength={42} spellCheck={false}
-                aria-invalid={!!errors[`vendorWallet_${i}`] || undefined} onChange={(e) => setVendor(i, "wallet", e.target.value)} />
-              {(errors[`vendorName_${i}`] || errors[`vendorWallet_${i}`]) && <span className="field-error">{errors[`vendorName_${i}`] ?? errors[`vendorWallet_${i}`]}</span>}
+                aria-invalid={!!errors[`vendorWallet_${i}`] || undefined} aria-describedby={errors[`vendorWallet_${i}`] ? `${uid}-vendorWallet-${i}` : undefined} onChange={(e) => setVendor(i, "wallet", e.target.value)} />
+              {errors[`vendorName_${i}`] && <span className="field-error" id={`${uid}-vendorName-${i}`}>{errors[`vendorName_${i}`]}</span>}
+              {errors[`vendorWallet_${i}`] && <span className="field-error" id={`${uid}-vendorWallet-${i}`}>{errors[`vendorWallet_${i}`]}</span>}
             </div>
-            <button type="button" className="icon-btn" aria-label={`Remove vendor ${i + 1}`} disabled={values.vendors.length === 1}
+            <button type="button" className="icon-btn" aria-label={`Remove vendor ${i + 1}`} disabled={saving || values.vendors.length === 1}
               onClick={() => setValues((v) => ({ ...v, vendors: v.vendors.filter((_, j) => j !== i) }))}>
               <X size={15} />
             </button>
           </div>
         ))}
         {values.vendors.length < 20 && (
-          <button type="button" className="btn ghost sm add-vendor" onClick={() => setValues((v) => ({ ...v, vendors: [...v.vendors, { name: "", wallet: "" }] }))}>
+          <button type="button" className="btn ghost sm add-vendor" disabled={saving} onClick={() => setValues((v) => ({ ...v, vendors: [...v.vendors, { name: "", wallet: "" }] }))}>
             <Plus size={14} /> Add vendor
           </button>
         )}

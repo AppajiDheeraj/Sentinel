@@ -14,6 +14,7 @@ export async function POST(request: Request, { params }: Context) {
     const message = typeof text === "string" ? text.trim() : "";
     if (!message) throw new DashboardError("Write a message first.", 422);
     if (message.length > 4_000) throw new DashboardError("Keep the request within 4,000 characters.", 422);
+    if (!(await bot.thread(id).state)?.task) throw new DashboardError("Task not found.", 404);
     // Mirror the dashboard request into the Slack thread so both clients show the same conversation.
     await bot.thread(id).post(Card({ children: [CardText(`*Owner, from the dashboard*\n${slackText(message)}`)] }));
     const entry = await appendLog(bot, id, { kind: "user", text: message, source: "web" });

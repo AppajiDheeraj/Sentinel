@@ -15,8 +15,12 @@ export function dollars(raw: string | undefined) {
   return parseUnits(raw.trim(), 6);
 }
 
+export function usdcDecimal(units: string) {
+  return formatUnits(BigInt(units), 6);
+}
+
 export function usdc(units: string) {
-  return `${formatUnits(BigInt(units), 6)} USDC`;
+  return `${usdcDecimal(units)} USDC`;
 }
 
 export function parseTaskDetails(values: Record<string, string>) {
