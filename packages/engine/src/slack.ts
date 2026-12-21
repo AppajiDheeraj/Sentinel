@@ -30,14 +30,20 @@ export function taskCard(task: Task, owner: string, taskId: string) {
   ] });
 }
 
-export async function editSlackReport(threadId: string, messageId: string, text: string) {
-  const failed = /rejected|outside task limits|declined|expired|unavailable|could not/i.test(text);
-  const passed = /simulation passed/i.test(text);
-  const title = failed ? (/expired/i.test(text) ? "Approval expired" : /unavailable|could not/i.test(text) ? "Check unavailable" : "Payment blocked")
-    : passed ? "Contract check passed" : /waiting for private approval/i.test(text) ? "Approval needed" : "Purchase plan";
-  const subtitle = failed ? "No payment was sent · Review the reason below" : passed
-    ? "Simulation only · No payment was sent" : "Sentinel activity · This task’s channel thread";
-  await createSlackAdapter().editMessage(threadId, messageId, Card({ title, subtitle, children: [CardText(slackText(text))] }));
+export async function readStoredTask(threadId: string) {
+  const bot = createSentinelSlack();
+  if (!bot) throw new Error("Sentinel Slack is unavailable.");
+  const store = bot.getState();
+  await store.connect();
+  try {
+    return (await bot.thread(threadId).state)?.task;
+  } finally {
+    await store.disconnect();
+  }
+}
+
+export async function editSlackReport(threadId: string, messageId: string, title: string, text: string) {
+  await createSlackAdapter().editMessage(threadId, messageId, Card({ title, children: [CardText(slackText(text))] }));
 }
 
 export async function requestSlackApproval(owner: string, token: string, details: string) {

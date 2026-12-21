@@ -1,4 +1,4 @@
-import { parseTask } from "@sentinel/engine/purchases";
+import { parseTask, usdcDecimal } from "@sentinel/engine/purchases";
 import { createSentinelSlack, Modal, taskCard, TextInput } from "@sentinel/engine/slack";
 
 export function registerSetup(bot: NonNullable<ReturnType<typeof createSentinelSlack>>, owner: string, channel: string) {
@@ -75,10 +75,10 @@ export function registerSetup(bot: NonNullable<ReturnType<typeof createSentinelS
       await event.openModal(Modal({ callbackId: "sentinel_edit_task", privateMetadata: taskId,
         title: "Edit purchasing task", submitLabel: "Save changes", children: [
           TextInput({ id: "description", label: "Task description", initialValue: task.description, multiline: true, maxLength: 1000 }),
-          TextInput({ id: "budget", label: "Total budget (USDC)", initialValue: String(Number(task.budget) / 1_000_000) }),
-          TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: String(Number(task.cap) / 1_000_000) }),
+          TextInput({ id: "budget", label: "Total budget (USDC)", initialValue: usdcDecimal(task.budget) }),
+          TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: usdcDecimal(task.cap) }),
           TextInput({ id: "count", label: "Allowed payments", initialValue: String(task.count) }),
-          TextInput({ id: "hours", label: "Active duration remaining (hours)", initialValue: String(Math.max(1, Math.ceil((task.expiresAt - Date.now()) / 3_600_000))) }),
+          TextInput({ id: "hours", label: "Reset duration (hours)", optional: true, placeholder: "Leave blank to keep current expiry" }),
         ] }));
     } else if (event.actionId === "sentinel_manage_vendors") {
       await event.openModal(Modal({ callbackId: "sentinel_manage_vendors", privateMetadata: taskId,
@@ -96,11 +96,13 @@ export function registerSetup(bot: NonNullable<ReturnType<typeof createSentinelS
     const thread = bot.thread(event.privateMetadata);
     const current = (await thread.state)?.task;
     if (!current) return { action: "close" };
-    const parsed = parseTask({ ...event.values, vendors: current.vendors.map(v => `${v.name} | ${v.wallet}`).join("\n") }, true, Date.now());
+    const hours = event.values.hours?.trim();
+    const parsed = parseTask({ ...event.values, hours: hours || "1", vendors: current.vendors.map(v => `${v.name} | ${v.wallet}`).join("\n") }, true, Date.now());
     if (!parsed.task) return { action: "errors", errors: parsed.errors };
-    await thread.setState({ task: { ...parsed.task, mandateId: current.mandateId } });
+    const task = { ...parsed.task, expiresAt: hours ? parsed.task.expiresAt : current.expiresAt, mandateId: current.mandateId };
+    await thread.setState({ task });
     await slack.editMessage(event.privateMetadata, slack.decodeThreadId(event.privateMetadata).threadTs,
-      taskCard({ ...parsed.task, mandateId: current.mandateId }, owner, event.privateMetadata));
+      taskCard(task, owner, event.privateMetadata));
     return { action: "close" };
   });
 
@@ -109,9 +111,9 @@ export function registerSetup(bot: NonNullable<ReturnType<typeof createSentinelS
     const thread = bot.thread(event.privateMetadata);
     const current = (await thread.state)?.task;
     if (!current) return { action: "close" };
-    const parsed = parseTask({ description: current.description, budget: String(Number(current.budget) / 1_000_000),
-      cap: String(Number(current.cap) / 1_000_000), count: String(current.count),
-      hours: String(Math.max(1, Math.ceil((current.expiresAt - Date.now()) / 3_600_000))), vendors: event.values.vendors ?? "" }, true, Date.now());
+    const parsed = parseTask({ description: current.description, budget: usdcDecimal(current.budget),
+      cap: usdcDecimal(current.cap), count: String(current.count),
+      hours: "1", vendors: event.values.vendors ?? "" }, true, Date.now());
     if (!parsed.task) return { action: "errors", errors: { vendors: parsed.errors.vendors ?? "Check the task fields and try again." } };
     const task = { ...current, vendors: parsed.task.vendors };
     await thread.setState({ task });
@@ -124,7 +126,7 @@ export function registerSetup(bot: NonNullable<ReturnType<typeof createSentinelS
     const id = event.privateMetadata;
     const root = slack.decodeThreadId(id).threadTs;
     const thread = bot.thread(id);
-    await thread.setState({});
+    await thread.setState({}, { replace: true });
     await slack.deleteMessage(id, root);
     return { action: "close" };
   });

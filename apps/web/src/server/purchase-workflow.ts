@@ -2,7 +2,7 @@ import { createHook, sleep } from "workflow";
 import { assessRisk, planPurchase, reviewQuote, scoutVendors, verifyOutcome } from "@sentinel/engine/agents";
 import { simulatePayment } from "@sentinel/engine/mandate";
 import { threadRefusal, usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
-import { editSlackReport, requestSlackApproval } from "@sentinel/engine/slack";
+import { editSlackReport, readStoredTask, requestSlackApproval } from "@sentinel/engine/slack";
 
 type Run = {
   request: string;
@@ -49,12 +49,18 @@ async function postApproval(run: Run, quote: PaymentQuote, risk: string) {
   ].filter(Boolean).join("\n"));
 }
 
-async function executeApproved(task: Task, quote: PaymentQuote) {
+async function executeApproved(threadId: string, approvedTask: Task, quote: PaymentQuote) {
   "use step";
-  const refusal = threadRefusal(task, quote, Date.now());
-  if (Date.now() >= task.expiresAt) return refusal ?? "The thread has expired.";
+  const task = await readStoredTask(threadId);
+  if (!task || task.mandateId !== approvedTask.mandateId) {
+    return { title: "Payment blocked", message: "The task or its mandate changed. Request a new quote." };
+  }
+  const now = Date.now();
+  const refusal = threadRefusal(task, quote, now);
+  if (refusal) return { title: now >= task.expiresAt ? "Task expired" : "Outside task limits", message: refusal };
   const contract = await simulatePayment(quote, task.mandateId);
-  return refusal ? `${refusal}\n${contract}` : contract;
+  const titles = { passed: "Simulation passed", rejected: "Simulation rejected", unavailable: "Simulation unavailable" };
+  return { title: titles[contract.status], message: contract.message };
 }
 
 async function verify(outcome: string) {
@@ -63,9 +69,9 @@ async function verify(outcome: string) {
 }
 verify.maxRetries = 0;
 
-async function report(thread: string, message: string, content: string) {
+async function report(thread: string, message: string, title: string, content: string) {
   "use step";
-  await editSlackReport(thread, message, content);
+  await editSlackReport(thread, message, title, content);
 }
 
 export async function purchaseWorkflow(run: Run) {
@@ -78,13 +84,13 @@ export async function purchaseWorkflow(run: Run) {
       plan(task, request).catch(() => unavailable),
       scout(task, request).catch(() => unavailable),
     ]);
-    await report(threadId, messageId, `Planner: ${planResult}\nScout: ${scoutResult}`);
+    await report(threadId, messageId, "Purchase plan", `Planner: ${planResult}\nScout: ${scoutResult}`);
     return;
   }
 
   const remaining = Math.min(task.expiresAt - Date.now(), 30 * 60 * 1000);
   if (remaining <= 0) {
-    await report(threadId, messageId, "This purchasing task has expired.");
+    await report(threadId, messageId, "Task expired", "This purchasing task has expired.");
     return;
   }
 
@@ -94,7 +100,7 @@ export async function purchaseWorkflow(run: Run) {
   ]);
   const deadline = Math.min(task.expiresAt, Date.now() + remaining);
   if (deadline <= Date.now()) {
-    await report(threadId, messageId, "This purchasing task has expired.");
+    await report(threadId, messageId, "Task expired", "This purchasing task has expired.");
     return;
   }
 
@@ -105,22 +111,25 @@ export async function purchaseWorkflow(run: Run) {
     try {
       dm = await postApproval(run, quote, risk);
     } catch {
-      await report(threadId, messageId, "Sentinel could not send the private approval request. The contract was not called.");
+      await report(threadId, messageId, "Approval unavailable", "Sentinel could not send the private approval request. The contract was not called.");
       return;
     }
-    await report(threadId, messageId, `Negotiator: ${negotiation}\nGuardian: ${risk}\nWaiting for private approval of ${usdc(quote.amount)}.`);
+    await report(threadId, messageId, "Approval needed", `Negotiator: ${negotiation}\nGuardian: ${risk}\nWaiting for private approval of ${usdc(quote.amount)}.`);
     decision = await Promise.race([
       approval.then(value => value),
       sleep(new Date(deadline)).then(() => "expired" as const),
     ]);
   }
 
-  const outcome = decision === "expired" || Date.now() >= deadline ? "Approval expired."
-    : decision ? await executeApproved(task, quote) : "The owner declined.";
-  const summary = decision === true ? await verify(outcome).catch(() => unavailable) : undefined;
+  const expired = decision === "expired" || Date.now() >= deadline;
+  const outcome = expired ? { title: "Approval expired", message: "The approval window closed." }
+    : decision ? await executeApproved(threadId, task, quote).catch(() =>
+      ({ title: "Simulation unavailable", message: "Sentinel could not check the current task or contract." }))
+      : { title: "Quote rejected", message: "The owner declined." };
+  const summary = !expired && decision === true ? await verify(outcome.message).catch(() => unavailable) : undefined;
   const receipt = [
     `Payment attempt · ${usdc(quote.amount)} · ${quote.payee}`,
-    outcome, "USDC moved: 0.", summary ? `Verifier: ${summary}` : undefined,
+    outcome.message, "USDC moved: 0.", summary ? `Verifier: ${summary}` : undefined,
   ].filter(Boolean).join("\n");
-  await Promise.all([report(threadId, messageId, receipt), report(dm.threadId, dm.messageId, receipt)]);
+  await Promise.all([report(threadId, messageId, outcome.title, receipt), report(dm.threadId, dm.messageId, outcome.title, receipt)]);
 }

@@ -62,7 +62,7 @@ function registerSlack() {
       const run = await start(purchaseWorkflow, [{ request, task: state.task, owner,
         threadId: thread.id, messageId: pending.id, quote, token }], quote ? { hook: { token } } : {});
       pending = undefined;
-      await thread.setState({ runId: run.runId });
+      await thread.setState({ runId: run.runId }).catch(error => console.error("Could not save queued run", run.runId, error));
     } catch {
       if (pending) {
         await slack.editMessage(thread.id, pending.id, "Sentinel could not queue this request. Try again.");
