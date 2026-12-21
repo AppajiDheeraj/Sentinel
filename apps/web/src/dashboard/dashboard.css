@@ -410,13 +410,18 @@ code, .mono { font-family: var(--pai-mono); font-size: 12px; }
 .panel-blurb { margin: 4px 0 0; color: var(--pai-text-secondary); font-size: 13.5px; line-height: 19px; }
 .panel-group { margin: 0 14px; border-radius: 16px; background: var(--pai-bg-secondary); overflow: hidden; }
 .panel-empty { padding: 16px; text-align: center; font-size: 13px; color: var(--pai-text-tertiary); }
-.crew-row { display: flex; gap: 12px; align-items: center; padding: 12px 14px; }
-.crew-row + .crew-row { border-top: 1px solid var(--pai-bg-chrome); }
-.crew-main { flex: 1; min-width: 0; }
-.crew-name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.crew-blurb { font-size: 12.5px; line-height: 17px; color: var(--pai-text-tertiary); }
-.crew-state { font-size: 12px; color: var(--pai-text-secondary); }
-.crew-state.busy { color: var(--pai-text-accent-primary); font-weight: 500; }
+.crew-section h2 { margin-bottom: 0; }
+.crew-list { display: grid; gap: 8px; margin: 0 14px; padding: 0; list-style: none; }
+.crew-row {
+  display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 10px; align-items: start;
+  padding: 10px; border: 1px solid var(--pai-border-tertiary-translucent);
+  border-radius: 12px; background: var(--pai-bg-secondary);
+}
+.crew-row[data-consulting] { border-color: var(--pai-bg-accent-bright); }
+.crew-avatar { display: grid; place-items: center; width: 42px; height: 42px; background: var(--pai-bg-chrome); border-radius: 10px; }
+.crew-name { font-size: 14px; font-weight: 650; }
+.crew-role { font-size: 12px; color: var(--pai-text-secondary); }
+.crew-blurb { margin-top: 3px; font-size: 12.5px; line-height: 1.4; color: var(--pai-text-secondary); }
 .progress { list-style: none; margin: 0 14px; padding: 6px 0; }
 .progress li { display: flex; align-items: center; gap: 12px; padding: 6px 8px; font-size: 14px; color: var(--pai-text-tertiary); position: relative; }
 .progress li:not(:last-child)::after { content: ""; position: absolute; left: 17px; top: 26px; height: 12px; width: 2px; border-radius: 2px; background: var(--pai-border-tertiary-translucent); }

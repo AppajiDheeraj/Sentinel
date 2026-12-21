@@ -1,12 +1,66 @@
-# Sentinel
+<h1 align="center">
+  <img src="docs/sentinel-banner.png" width="1676" alt="Sentinel with Planner, Scout, Negotiator, Guardian, and Verifier">
+</h1>
 
-Sentinel keeps purchasing tasks in Slack. Each task has a thread with its own confirmed vendor wallets, USDC budget, cap, payment count, and active duration. The web dashboard at `/` is a second client for the same tasks. It lists every task thread, shows one Sentinel conversation per task, and lets the owner create or edit a task's limits and verified vendors, send requests, and approve or reject payment proposals. The wallet page at `/wallet` displays a connected wallet's public address. Neither page creates mandates or signs transactions.
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js-App_Router-000000?style=for-the-badge&logo=nextdotjs" alt="Next.js App Router">
+  <img src="https://img.shields.io/badge/Slack-Chat_SDK-4A154B?style=for-the-badge&logo=slack" alt="Slack Chat SDK">
+  <img src="https://img.shields.io/badge/Google-Gemini-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Google Gemini">
+  <img src="https://img.shields.io/badge/USDC-Simulation-2775CA?style=for-the-badge&logo=usdcoin&logoColor=white" alt="USDC simulation">
+</p>
 
-[Project overview and pitch deck](docs/README.md)
+<p align="center">Plan purchases in Slack, review vendor quotes, and test them against a spending mandate.</p>
+
+[Run locally](#run-locally) · [Connect a wallet](#connect-a-wallet) · [Record the demo](#record-the-demo) · [Pitch deck](docs/Ash_Sentinel.pdf)
+
+Sentinel is a ChainShift hackathon project. Give it a purchasing task, add the vendors and receiving wallets you trust, and set the budget, cap, payment count and expiry. The six agents help you plan the purchase and evaluate the quote. You decide whether to approve it.
+
+An approval in this demo calls the existing mandate contract in simulation mode. Each receipt records the result and **0 USDC moved**. A simulated payment consumes zero payment slots.
+
+## What you can do
+
+- Create, edit and search tasks in the dashboard. In Slack, use the Sentinel Home tab to set up tasks, manage vendors and revisit recent threads.
+- Review one conversation per task. Dashboard messages are mirrored into its Slack thread, and Slack replies to Sentinel appear in the dashboard.
+- Open **Task details → Crew** to see all six roles. Expand **Consulted** under a plan or quote to read the specialists' individual notes.
+- Approve or reject the same proposal from the dashboard or the owner's private Slack DM. The first decision wins. Proposals expire within 30 minutes or when the task expires, whichever comes first.
+- Inspect the quote amount, vendor, receiving wallet and spending limits on the payment card. After approval, see the contract result or the reason Sentinel stopped before the call.
+- Open **Wallet setup** to connect a browser wallet and view its public address.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Web["Next.js dashboard"] --> Requests["Shared task and request API"]
+    Slack["Slack Home, threads and DMs"] --> Requests
+    Requests <--> Redis["Redis task state"]
+    Requests --> Router["Sentinel · Gemini router"]
+    Router --> Workflow["Workflow SDK"]
+    Requests -->|Explicit quote| Workflow
+    Workflow -->|Plan| Plan["Planner + Scout"]
+    Workflow -->|Quote| Review["Negotiator + Guardian"]
+    Review --> Owner{"Owner decision"}
+    Owner -->|Approve| Limits["Recheck task limits"]
+    Owner -->|Reject or expire| Receipt["Receipt in web and Slack"]
+    Limits -->|Within task limits| Contract["SentinelMandate.pay via eth_call"]
+    Limits -->|Outside task limits| Verifier
+    Contract --> Verifier["Verifier"]
+    Verifier --> Receipt
+```
+
+The dashboard and Slack share a task ID built from the Slack thread. The AI SDK runs Gemini for routing and specialist responses. The Workflow SDK holds the approval open, and the [contract](contracts/SentinelMandate.sol) enforces the allowed sender and payees, budget, cap, count and expiry on simulated calls. Model output is advisory. The model receives no wallet key or approval hook.
+
+| Agent | What to look for |
+| --- | --- |
+| Sentinel | The cloud avatar and the reply to a natural-language plan request. Explicit `quote` commands go straight to quote review. |
+| Planner | A purchasing plan that uses the task's limits. |
+| Scout | A note based on the owner-approved vendor list, read through an AI SDK tool. |
+| Negotiator | An assessment of the supplied quote and a counteroffer if justified. |
+| Guardian | Risks involving the receiving wallet, seller claims or limits. |
+| Verifier | A summary of the observed result after approval, including a refusal or an unavailable simulation. |
 
 ## Run locally
 
-Use Node.js 24 and npm 12 from the repository root.
+From the repository root, use Node.js 24 and npm 12.
 
 ```sh
 npm ci
@@ -15,48 +69,89 @@ npm test
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Use `npm run build` to verify the production build.
+Open [localhost:3000](http://localhost:3000). If another app owns port 3000, use `npm run dev --workspace @sentinel/web -- --hostname 127.0.0.1 --port 3100` and open [127.0.0.1:3100](http://127.0.0.1:3100). Use `npm run build` to check the production build. The wallet page opens without a passcode. To sign in to the dashboard, set `SENTINEL_DASHBOARD_PASSWORD` in `apps/web/.env` and restart the app.
 
-## Install Sentinel in one Slack workspace
+### Set up Slack, Redis and Gemini
 
-1. Start Redis locally or use a Redis provider. For local development, `docker run --rm -p 127.0.0.1:6379:6379 redis:7-alpine` gives you `REDIS_URL=redis://127.0.0.1:6379`. Use your provider's Redis connection URL for a deployment.
-2. Make the Next.js app reachable over HTTPS through a tunnel or deployment. Put its base URL in `SENTINEL_PUBLIC_URL` and replace both placeholder URLs in [the Slack manifest](docs/slack-app.yaml) with the public `/api/webhooks/slack` URL.
-3. Open [Slack app settings](https://api.slack.com/apps), choose **Create New App → From an app manifest**, select your demo workspace, and paste the manifest. If Slack asks to verify the endpoint before you can install, temporarily create the app without the manifest's `event_subscriptions` and `interactivity` sections. Enable both after step 4 and subscribe to `app_mention` and `app_home_opened`.
-4. Install the app in **OAuth & Permissions**. Copy its **Bot User OAuth Token** into `SLACK_BOT_TOKEN`. Copy the **Signing Secret** from **Basic Information** into `SLACK_SIGNING_SECRET`. Copy the demo owner's member ID from their Slack profile into `SLACK_OWNER_USER_ID`, and copy the channel ID from channel details into `SLACK_CHANNEL_ID`. Invite the app with `/invite @Sentinel`. Restart the local server after editing environment variables, or redeploy after editing Vercel variables.
-5. Set `GOOGLE_GENERATIVE_AI_API_KEY` with a key from [Google AI Studio](https://aistudio.google.com/apikey). Both systems use the Google provider directly. The AI Gateway key is unnecessary. The optional `GEMINI_SYSTEM_1_MODEL` and `GEMINI_SYSTEM_2_MODEL` override the two default models.
+1. Start Redis. For local development, `docker run --rm -p 127.0.0.1:6379:6379 redis:7-alpine` works with `REDIS_URL=redis://127.0.0.1:6379`.
+2. Give the app a public HTTPS URL through a tunnel or deployment. Set `SENTINEL_PUBLIC_URL` to that base URL. Replace both webhook placeholders in the [Slack app manifest](docs/slack-app.yaml) with the public `/api/webhooks/slack` URL.
+3. In [Slack app settings](https://api.slack.com/apps), create an app from the manifest. If Slack requires webhook verification before installation, omit `event_subscriptions` and `interactivity` during creation. Enable them after the app is running and subscribe to `app_mention` and `app_home_opened`.
+4. Install the app. Set `SLACK_BOT_TOKEN` from **OAuth & Permissions** and `SLACK_SIGNING_SECRET` from **Basic Information**. Set `SLACK_OWNER_USER_ID` to the demo owner's Slack member ID and `SLACK_CHANNEL_ID` to the demo channel ID. Invite the bot with `/invite @Sentinel`.
+5. In the Slack app's **Basic Information → Display Information**, upload [the same cloud logo](apps/web/public/sentinel-cloud.png) as the app icon.
+6. Add `GOOGLE_GENERATIVE_AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_SYSTEM_1_MODEL` and `GEMINI_SYSTEM_2_MODEL` override the defaults for routing and specialist responses. Restart or redeploy after setting the variables.
 
-For an on-chain verdict on Base Sepolia or your chosen testnet, obtain the RPC URL from your provider and the deployed contract address, mandate ID, and authorized agent's **public address** from Ashlesh. Set `SENTINEL_RPC_URL`, `SENTINEL_MANDATE_ADDRESS`, `SENTINEL_MANDATE_ID`, and `SENTINEL_AGENT_ADDRESS`. Each thread can specify a different existing mandate ID in its setup form. For the demo, pick mandates with matching task limits and vendor wallets. The setup form saves Slack task limits and does not create or modify a blockchain mandate.
+### Connect a wallet
 
-## Web dashboard
+Open [Wallet setup](http://localhost:3000/wallet) from the sign-in page or the dashboard sidebar. In a browser with an Ethereum extension such as MetaMask, select **Connect wallet**, choose the account in your extension and approve access. Sentinel displays the public address. The browser prompt grants address access only.
 
-Set `SENTINEL_DASHBOARD_PASSWORD` and open the app's base URL. The dashboard needs the same Slack and Redis settings as the Slack app, because each task's identity is its Slack thread:
+For the **agent's testnet identity**, get the deployed contract address, existing mandate ID, and authorized agent's public address from the contract deployer. Use an RPC URL for that deployment's network, for example Base Sepolia, and set these server variables:
 
-- Tasks created on the dashboard are posted to the configured channel, and tasks created in Slack appear on the dashboard.
-- Edits to a task's limits or vendors update the Slack task card and post a note in the thread.
-- Dashboard messages are mirrored into the Slack thread and run through the same workflow as an `@Sentinel` mention.
-- Approve and Reject resume the same approval as the private Slack DM. Whichever client acts first wins, and the other one sees the result.
-
-The dashboard polls every 2.5 seconds while a run is active and every 10 seconds otherwise. Approval from either client only runs the contract simulation. The mandate contract still rejects disallowed payees, exceeded caps or counts, and expired mandates.
-
-## Judge walkthrough
-
-1. As the configured owner, open **Apps → Sentinel → Home → Set up a task**. Enter a one-line task and the spending limits. Choose **Next**, then enter each vendor name and full receiving wallet. Use **Add vendor** beneath the fields to save each vendor. Select **Next** to review the task and create it in the configured channel. Each task gets its own thread and appears under **Recent tasks** in Sentinel Home.
-2. Reply in the thread with `@Sentinel Plan this purchase` to see the Planner and Scout. Reply `@Sentinel status` to view the most recent run's state.
-3. Send `@Sentinel quote <wallet> 10` in that thread to review a 10 USDC payment proposal. Add seller context on the following lines. The Negotiator and Guardian review the proposal, and Sentinel DMs the owner a private Approve or Reject card. Approval expires after at most 30 minutes and can never outlive the task.
-4. Reject to stop before a contract call. Approve to simulate the existing contract's `pay` function. Test both an approved wallet and an unlisted wallet. An approval cannot override a contract revert or the thread's limits. The Verifier summarizes the recorded result, and the proposal message becomes the thread's attempt receipt. Simulations move zero USDC and consume zero payment slots.
-
-The cloud avatar was exported from [Bloub](https://bloub.vercel.app/).
-
-## Agent responsibilities
-
-System 1 is the Gemini decision router. System 2 has five separately prompted roles in [the engine](packages/engine/src/agents.ts).
-
-| Agent | Responsibility |
+| Variable | Value |
 | --- | --- |
-| Planner | Break down the task using the owner's limits |
-| Scout | Read the approved vendor list with an AI SDK tool and identify missing evidence |
-| Negotiator | Assess a supplied quote and suggest a response |
-| Guardian | Surface vendor, wallet, and spending risks before the owner decides |
-| Verifier | Summarize the observed contract outcome |
+| `SENTINEL_RPC_URL` | RPC endpoint for the contract's testnet |
+| `SENTINEL_MANDATE_ADDRESS` | Deployed `SentinelMandate` address |
+| `SENTINEL_MANDATE_ID` | Default existing mandate ID. A task may override it. |
+| `SENTINEL_AGENT_ADDRESS` | Public address recorded as the agent on that mandate |
 
-The Workflow SDK pauses for Slack approval. Slack verifies the action signature, and Sentinel checks the owner ID before resuming. The AI roles never receive approval hooks, signing tools, or wallet keys.
+The contract owner sets the authorized agent when creating a mandate. The server uses that address as the sender for `eth_call`, which requires no key. Task setup stores the task's settings in Slack-backed state. Creating or updating a blockchain mandate is done separately by the contract owner.
+
+### Find the testnet mandate ID
+
+1. Ask the mandate owner for the successful transaction hash from `createMandate` or `createMandateWithPermit`. If you only have the contract address, open it in the explorer on the deployment's network, then find the successful creation call from the mandate owner's wallet.
+2. For Base Sepolia, open the transaction on [Base Sepolia BaseScan](https://sepolia.basescan.org/). Select **Logs** and find the `MandateCreated` event emitted by your `SentinelMandate` contract.
+3. Copy the event's `id` in decimal. In a raw log, `id` is `topics[1]`. For example, run `node -p 'BigInt(process.argv[1]).toString()' 0x07` to convert a topic ending in `07` to `7`.
+4. Set `SENTINEL_MANDATE_ADDRESS` to the event's emitting contract and `SENTINEL_AGENT_ADDRESS` to the mandate's current agent. If the contract is verified in the explorer, use **Contract → Read Contract → getMandate** with that ID to confirm the current agent, expiry and limits. Use `getPayees` to confirm the vendor address.
+5. Set `SENTINEL_RPC_URL` for that testnet, then put the decimal ID in the dashboard's **Testnet mandate ID** field or set `SENTINEL_MANDATE_ID` as the server default. Restart Sentinel after changing environment variables.
+
+The ID is assigned only when the mandate creation transaction succeeds and is scoped to its contract deployment. If there's no successful creation transaction for your mandate yet, the contract owner needs to create it with the deployment's test token first.
+
+## Record the demo
+
+### 1. Sign in and create the task
+
+1. Open the local dashboard. In **Owner passcode**, enter the value of `SENTINEL_DASHBOARD_PASSWORD` from `apps/web/.env`. Click **Sign in**.
+2. Click **Set up a task** on the empty dashboard. If you already have tasks, click the square pencil icon (**New task**) at the top of the sidebar. On mobile, open **Task threads** first.
+3. Fill in the form exactly as shown below. The sample wallet is only for the simulation walkthrough.
+
+   | Field | Enter |
+   | --- | --- |
+   | Task | `Buy one USB-C hub for the demo laptop` |
+   | Total budget (USDC) | `50` |
+   | Max per payment | `15` |
+   | Allowed payments | `3` |
+   | Active for (hours) | `1` |
+   | Testnet mandate ID | Leave blank for this walkthrough. |
+   | Vendor name | `Demo Supply` |
+   | Receiving wallet | `0x1111111111111111111111111111111111111111` |
+
+4. Click **Create task**. The first vendor row is included when you submit. **Add vendor** opens another row if you need a second vendor.
+5. Open **Task details** and confirm the budget is **50 USDC**, the per-payment cap is **15 USDC**, **Allowed payments** is **3**, and **Active until** is about one hour from now. Scroll down to **Crew** to see the six cards. Click **Open thread in Slack** to locate the matching task message.
+
+### 2. Generate a plan
+
+1. In **Message Sentinel**, enter `Plan this purchase using the approved vendors.` and press Enter.
+2. Wait for the reply. Click **Consulted Planner and Scout** beneath it. Check that Planner addresses the 50 USDC budget and 15 USDC cap and that Scout mentions Demo Supply or the evidence still needed.
+3. In Slack, look for the dashboard message and the **Plan ready** report in the new task thread.
+
+### 3. Review and approve a quote
+
+1. In the dashboard's **Message Sentinel** box, paste the following and press Enter. To send it from Slack instead, open the task's **thread**, select the `@Sentinel` mention from Slack's picker, then paste the same command after the mention.
+
+   ```text
+   quote 0x1111111111111111111111111111111111111111 10
+   ```
+
+2. In the dashboard, look for **Approve 10 USDC?** and **Approval needed**. Expand the breakdown if it is collapsed. Confirm **Demo Supply**, the receiving wallet ending in **1111**, the **15 USDC** cap and the **10 USDC** quote. Expand **Consulted** to read Guardian and Negotiator.
+3. In Slack, open **Apps → Sentinel → Messages** or open the private approval from the task thread. Compare the vendor, wallet, and 10 USDC amount with the dashboard card.
+4. Click **Approve 10 USDC** in the dashboard once. Wait for the receipt. With the current demo values and no configured mandate, expect **Unavailable** in the dashboard and **Simulation unavailable** in Slack. Expand **Consulted** again to see the Verifier's note. Capture the receipt showing **USDC moved: 0**.
+
+### 4. Record both refusal paths
+
+1. Send that same 10 USDC quote again. On the new proposal, click **Reject** in Slack if the public webhook is connected. With local-only setup, click **Reject** in the dashboard. Look for **You rejected it** in the dashboard and **Quote rejected** in Slack.
+2. Send `quote 0x1111111111111111111111111111111111111111 20`. Confirm the quote is above the **15 USDC** cap, then click **Approve 20 USDC**. Look for **Outside task limits** and **USDC moved: 0**. This refusal happens before the contract call.
+
+A public HTTPS webhook is required for Slack-originated mentions and approval buttons. With Slack credentials and Redis configured locally, dashboard-originated requests can still post task messages, approval DMs and updated receipts to Slack. See [Slack setup](#set-up-slack-redis-and-gemini) for the webhook URLs.
+
+For **Contract accepted**, repeat the 10 USDC test with a real testnet mandate and use its allowed vendor's public address in both the task form and the quote. Enter that mandate ID in the form or configure it as the server default. For **Contract refused**, create a separate task with a wallet approved in the task but absent from that mandate's payee list, then approve a quote within the task limits. If any specialist shows **Assessment unavailable**, check Gemini access before recording that role.
+
+The cloud and specialist avatars come from [Bloub](https://bloub.vercel.app/).

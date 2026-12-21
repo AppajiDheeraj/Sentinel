@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { BadgeCheck, ChevronsRight, ExternalLink, Pencil } from "lucide-react";
 import { AgentAvatar } from "./Avatar";
 import { formatUsdc, shortWallet, type TaskDetail, type TaskInput } from "./api";
@@ -8,7 +9,7 @@ import { TaskForm } from "./TaskForm";
 
 export type PanelMode = "view" | "edit" | "create";
 
-const CREW_IDS: AgentId[] = ["planner", "scout", "negotiator", "guardian", "verifier"];
+const CREW_IDS = Object.keys(CREW) as AgentId[];
 
 function presence(detail?: TaskDetail): [string, string] {
   if (!detail) return ["muted", "Ready for a task"];
@@ -16,7 +17,7 @@ function presence(detail?: TaskDetail): [string, string] {
   const latest = Object.values(detail.runs).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
   if (latest?.status === "working") return ["accent", "Working"];
   if (latest?.status === "approval") return ["warn", "Waiting for you"];
-  return ["success", "Online"];
+  return ["muted", "Ready for a request"];
 }
 
 function busyAgents(detail?: TaskDetail): AgentId[] {
@@ -36,14 +37,20 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
   const [dot, label] = presence(detail);
   const busy = busyAgents(detail);
   const task = detail?.task;
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 1180px)").matches) closeButton.current?.focus();
+  }, []);
   return (
-    <aside className="panel" aria-label="Task details">
+    <aside className="panel" aria-label="Task details" onKeyDown={(event) => {
+      if (event.key === "Escape") onClose();
+    }}>
       <div className="panel-top">
-        <button className="icon-btn" aria-label="Close panel" onClick={onClose}><ChevronsRight size={18} /></button>
+        <button ref={closeButton} className="icon-btn" aria-label="Close panel" onClick={onClose}><ChevronsRight size={18} /></button>
       </div>
       <div className="panel-hero">
         <AgentAvatar id="sentinel" size={72} working={busy.length > 0} asleep={!detail || dot === "muted"} />
-        <div className="panel-name">Sentinel</div>
+        <div className="panel-name">Task details</div>
         <div className="presence"><span className={`dot ${dot}`} /> {label}</div>
       </div>
 
@@ -87,28 +94,29 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
             ))}
           </div>
 
-          <div className="panel-section">Crew</div>
-          <div className="panel-group">
-            {CREW_IDS.map((id) => {
-              const working = busy.includes(id);
-              return (
-                <div key={id} className="crew-row">
-                  <AgentAvatar id={id} size={32} working={working} />
-                  <div className="crew-main">
-                    <div className="crew-name">{CREW[id].name} <span className="tag">{CREW[id].role}</span></div>
-                    <div className="crew-blurb">{CREW[id].blurb}</div>
-                  </div>
-                  <span className={`crew-state ${working ? "busy" : ""}`}>{working ? "Working" : "Idle"}</span>
-                </div>
-              );
-            })}
-          </div>
           <a className="btn secondary panel-link" href={detail.slackUrl} target="_blank" rel="noreferrer">
             Open thread in Slack <ExternalLink size={14} />
           </a>
         </>
       ) : (
         <div className="panel-empty">Pick a task thread, or create one.</div>
+      )}
+      {mode === "view" && (
+        <section className="crew-section" aria-labelledby="crew-heading">
+          <h2 id="crew-heading" className="panel-section">Crew</h2>
+          <ul className="crew-list">
+            {CREW_IDS.map((id) => (
+              <li key={id} className="crew-row" data-consulting={busy.includes(id) || undefined}>
+                <span className="crew-avatar"><AgentAvatar id={id} size={32} working={busy.includes(id)} /></span>
+                <div className="crew-main">
+                  <div className="crew-name">{CREW[id].name}</div>
+                  <div className="crew-role">{CREW[id].role}{busy.includes(id) && " · Consulting"}</div>
+                  <div className="crew-blurb">{CREW[id].blurb}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </aside>
   );

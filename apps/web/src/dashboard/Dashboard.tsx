@@ -37,6 +37,11 @@ export function Dashboard() {
   const [toast, setToast] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelMode | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const panelToggle = useRef<HTMLButtonElement>(null);
+  const closePanel = () => {
+    setPanel(null);
+    panelToggle.current?.focus();
+  };
   const navToggle = useRef<HTMLButtonElement>(null);
   const closeNav = () => {
     setNavOpen(false);
@@ -186,7 +191,7 @@ export function Dashboard() {
           <h1 className="chat-title">{detail?.task.description ?? active?.task.description ?? "Sentinel"}</h1>
           <span className="tag">{detail ? (expired ? "Expired" : detail.status) : "Purchasing within your limits"}</span>
           <span className="spacer" />
-          <button className="icon-btn round" aria-label={panel ? "Hide task details" : "Show task details"} aria-pressed={!!panel} onClick={() => setPanel((p) => (p ? null : "view"))}>
+          <button ref={panelToggle} className="icon-btn round" aria-label={panel ? "Hide task details" : "Show task details"} aria-pressed={!!panel} onClick={() => setPanel((p) => (p ? null : "view"))}>
             <PanelRight size={18} />
           </button>
         </header>
@@ -212,9 +217,9 @@ export function Dashboard() {
           onSend={send}
         />
       </main>
-      {panel && <div className="panel-scrim" onClick={() => setPanel(null)} />}
+      {panel && <div className="panel-scrim" onClick={closePanel} />}
       {panel && (
-        <RightPanel mode={panel} detail={detail} onMode={setPanel} onCreate={create} onUpdate={update} onClose={() => setPanel(null)} />
+        <RightPanel mode={panel} detail={detail} onMode={setPanel} onCreate={create} onUpdate={update} onClose={closePanel} />
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>

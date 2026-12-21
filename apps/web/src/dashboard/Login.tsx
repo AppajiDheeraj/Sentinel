@@ -15,6 +15,7 @@ export function Login({ configured }: { configured: boolean }) {
         <AgentAvatar id="sentinel" size={64} asleep />
         <h1>Sentinel</h1>
         <p>{configured ? "Enter the owner passcode to review tasks and approve payments." : "Set SENTINEL_DASHBOARD_PASSWORD on the server to turn on the dashboard."}</p>
+        <a className="btn secondary sm" href="/wallet">Wallet setup</a>
       </div>
       {configured && (
         <form className="card login-card" onSubmit={async (e) => {

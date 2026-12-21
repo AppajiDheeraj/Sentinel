@@ -49,7 +49,7 @@ function SpecialistAvatar({ id, size, working, asleep, typing }: Props) {
   const crew = CREW[id];
   const dark = useIsDark();
   const paper = dark ? PAPER.dark : PAPER.light;
-  const ink = COLOR_BY_ID.get(dark && crew.color === "encre" ? "creme" : crew.color)?.hex ?? "#0a0a0c";
+  const ink = COLOR_BY_ID.get(crew.color)?.hex ?? "#0a0a0c";
   const uid = useId().replace(/[^\w-]/g, "");
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState(false);

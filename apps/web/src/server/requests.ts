@@ -18,6 +18,8 @@ export async function handleRequest(bot: Bot, threadId: string, owner: string, r
 
   const thread = bot.thread(threadId);
   const slack = bot.getAdapter("slack");
+  const isQuote = /^quote\b/i.test(request);
+  const quote = isQuote ? parsePaymentQuote(request) : undefined;
   let pending: Awaited<ReturnType<typeof thread.post>> | undefined;
   try {
     const state = await thread.state as ThreadState | null;
@@ -27,8 +29,6 @@ export async function handleRequest(bot: Bot, threadId: string, owner: string, r
       return reply(bot, threadId, `Task status: ${status ?? "unavailable"}.`);
     }
 
-    const isQuote = /^quote\b/i.test(request);
-    const quote = isQuote ? parsePaymentQuote(request) : undefined;
     if (isQuote && !quote) return reply(bot, threadId, help);
     if (!quote) {
       const decision = await decide(request);
@@ -54,7 +54,7 @@ export async function handleRequest(bot: Bot, threadId: string, owner: string, r
       const failed = "Sentinel could not queue this request. Try again.";
       await slack.editMessage(threadId, pending.id, failed);
       await bot.getState().set(progressKey(pending.id), { title: "Request not queued", detail: failed, status: "unavailable",
-        summary: failed, updatedAt: Date.now() }, 30 * 24 * 60 * 60 * 1000);
+        summary: failed, quote, updatedAt: Date.now() }, 30 * 24 * 60 * 60 * 1000);
     } else {
       await reply(bot, threadId, "Sentinel could not process this request. Try again.");
     }

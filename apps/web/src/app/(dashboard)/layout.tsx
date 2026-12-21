@@ -7,6 +7,7 @@ import "../../dashboard/dashboard.css";
 export const metadata: Metadata = {
   title: "Sentinel",
   description: "AI-assisted purchasing within limits you set.",
+  icons: { icon: "/sentinel-cloud.png", apple: "/sentinel-cloud.png" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
