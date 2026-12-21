@@ -1,23 +1,63 @@
+:root {
+  color-scheme: dark;
+  --background: #101714;
+  --panel: #171f1b;
+  --line: #34413a;
+  --text: #edf3ee;
+  --muted: #a7b7ad;
+  --accent: #9ceab9;
+}
+* { box-sizing: border-box; }
 body {
   margin: 0;
-  background: #f5f7f4;
-  color: #17241b;
+  min-width: 280px;
+  color: var(--text);
+  background: radial-gradient(ellipse at 50% 0%, #1c3025 0%, transparent 55%), var(--background);
+  min-height: 100svh;
   font-family: system-ui, sans-serif;
 }
-
-main {
-  max-width: 56rem;
-  margin-inline: auto;
-  padding: clamp(3rem, 12vw, 9rem) 1.5rem;
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 72rem;
+  padding: 1.25rem clamp(1rem, 5vw, 3rem);
+  margin: auto;
+  border-bottom: 1px solid var(--line);
 }
-
-h1 {
-  margin: 0;
-  font-size: clamp(3rem, 10vw, 6rem);
-  line-height: 1;
+.wordmark { font-weight: 760; font-size: 1.25rem; letter-spacing: -.035em; }
+a { color: var(--accent); text-underline-offset: .22em; }
+main { max-width: 40rem; margin: auto; padding: clamp(3rem, 12vw, 7rem) 1rem 3rem; }
+h1 { font-size: clamp(2.5rem, 9vw, 4.25rem); line-height: 1.05; margin: 0; letter-spacing: -.06em; }
+.intro, .note { color: var(--muted); line-height: 1.65; }
+.intro { max-width: 36ch; margin: 1rem 0 2rem; }
+.note { font-size: .875rem; max-width: 54ch; margin: 1rem 0 0; }
+.wallet-panel {
+  background: var(--panel);
+  padding: clamp(1rem, 5vw, 1.75rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
 }
-
-p {
-  font-size: 1.25rem;
-  line-height: 1.5;
+.wallet-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+h2 { font-size: 1.125rem; margin: 0; }
+.connection-state, .connected { font-size: .875rem; }
+.connection-state, .account { color: var(--muted); }
+.connected { color: var(--accent); }
+.account { border-top: 1px solid var(--line); margin: 1rem 0; padding-top: 1rem; font-size: .875rem; }
+.account p, .account code { margin: .5rem 0 0; }
+.account code { display: block; overflow-wrap: anywhere; color: var(--text); }
+button {
+  font: inherit;
+  font-weight: 680;
+  cursor: pointer;
+  background: var(--accent);
+  color: #14261a;
+  padding: .65rem 1rem;
+  border: 1px solid transparent;
+  border-radius: .5rem;
 }
+button:disabled { opacity: .65; cursor: wait; }
+button:not(:disabled):hover { filter: brightness(1.1); }
+button.secondary { background: transparent; border-color: var(--line); color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.feedback { color: #ffd5a0; font-size: .875rem; line-height: 1.5; }

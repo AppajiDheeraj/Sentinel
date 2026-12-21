@@ -3,9 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
+    "@ai-sdk/google": "^4.0.146",
     "@chat-adapter/slack": "^4.49.0",
+    "@chat-adapter/state-redis": "^4.49.0",
     "ai": "^7.1.10",
     "chat": "^4.49.0",
-    "workflow": "^5.13.0"
-  }
+    "viem": "^2.58.14",
+    "workflow": "^5.13.0",
+    "zod": "^4.6.7"
+  },
+  "exports": {
+    "./agents": "./src/agents.ts",
+    "./mandate": "./src/mandate.ts",
+    "./slack": "./src/slack.ts",
+    "./purchases": "./src/purchases.ts"
+  },
+  "type": "module"
 }
