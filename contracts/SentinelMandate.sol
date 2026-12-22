@@ -6,6 +6,10 @@ import {IERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/IERC2
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
+interface IVendorTiers {
+    function tierOf(address vendor) external view returns (uint8);
+}
+
 contract SentinelMandate is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -23,9 +27,10 @@ contract SentinelMandate is ReentrancyGuard {
         Paused,
         Ended,
         Expired,
-        PayeeNotInMandate,
+        VendorNotEligible,
+        TierNotAllowed,
         ZeroAmount,
-        OverPaymentCap,
+        OverTierCap,
         PaymentLimitReached,
         OverBudget
     }
@@ -35,7 +40,8 @@ contract SentinelMandate is ReentrancyGuard {
         address agent;
         bytes32 channelId;
         uint256 budget;
-        uint256 perPaymentCap;
+        uint256 tier1Cap;
+        uint256 tier2Cap;
         uint256 spent;
         uint64 expiresAt;
         uint16 maxPayments;
@@ -43,27 +49,36 @@ contract SentinelMandate is ReentrancyGuard {
         Status status;
     }
 
+    struct Payment {
+        uint256 mandateId;
+        address vendor;
+        address buyer;
+        uint256 amount;
+        uint64 paidAt;
+        uint8 tier;
+    }
+
     struct Terms {
         bytes32 channelId;
         address agent;
-        address[] payees;
         uint256 budget;
-        uint256 perPaymentCap;
+        uint256 tier1Cap;
+        uint256 tier2Cap;
         uint16 maxPayments;
         uint64 duration;
     }
 
-    uint256 public constant MAX_PAYEES = 20;
     uint64 public constant MIN_DURATION = 1 hours;
     uint64 public constant MAX_DURATION = 30 days;
 
     IERC20 public immutable token;
+    IVendorTiers public immutable registry;
 
     uint256 public nextId = 1;
+    uint256 public nextPaymentId = 1;
 
     mapping(uint256 => Mandate) private _mandates;
-    mapping(uint256 => address[]) private _payees;
-    mapping(uint256 => mapping(address => bool)) private _isPayee;
+    mapping(uint256 => Payment) private _payments;
 
     event MandateCreated(
         uint256 indexed id,
@@ -71,17 +86,18 @@ contract SentinelMandate is ReentrancyGuard {
         address indexed agent,
         bytes32 channelId,
         uint256 budget,
-        uint256 perPaymentCap,
+        uint256 tier1Cap,
+        uint256 tier2Cap,
         uint16 maxPayments,
         uint64 expiresAt
     );
-    event PayeeAllowed(uint256 indexed id, address indexed payee);
-
     event Paid(
         uint256 indexed id,
-        address indexed payee,
+        uint256 indexed paymentId,
+        address indexed vendor,
         uint256 amount,
         uint16 paymentNumber,
+        uint8 tier,
         bytes32 reasonHash
     );
     event MandatePaused(uint256 indexed id);
@@ -91,8 +107,6 @@ contract SentinelMandate is ReentrancyGuard {
 
     error ZeroAddress();
     error InvalidAgent();
-    error BadPayeeList();
-    error DuplicatePayee();
     error BadLimits();
     error BadDuration();
     error NotOwner();
@@ -100,32 +114,33 @@ contract SentinelMandate is ReentrancyGuard {
     error NotExpired();
     error WrongState();
     error UnexpectedReceivedAmount();
-
     error NoSuchMandate();
     error MandatePausedError();
     error MandateEndedError();
     error MandateExpired();
-    error PayeeNotInMandate();
+    error VendorNotEligible();
+    error TierNotAllowed();
     error ZeroAmount();
-    error OverPaymentCap();
+    error OverTierCap();
     error PaymentLimitReached();
     error OverBudget();
 
-    constructor(IERC20 token_) {
-        if (address(token_) == address(0)) revert ZeroAddress();
+    constructor(IERC20 token_, IVendorTiers registry_) {
+        if (address(token_) == address(0) || address(registry_) == address(0)) revert ZeroAddress();
         token = token_;
+        registry = registry_;
     }
 
     function createMandate(
         bytes32 channelId,
         address agent,
-        address[] calldata payees,
         uint256 budget,
-        uint256 perPaymentCap,
+        uint256 tier1Cap,
+        uint256 tier2Cap,
         uint16 maxPayments,
         uint64 duration
     ) external nonReentrant returns (uint256 id) {
-        id = _create(Terms(channelId, agent, payees, budget, perPaymentCap, maxPayments, duration));
+        id = _create(Terms(channelId, agent, budget, tier1Cap, tier2Cap, maxPayments, duration));
     }
 
     function createMandateWithPermit(
@@ -135,17 +150,17 @@ contract SentinelMandate is ReentrancyGuard {
         bytes32 r,
         bytes32 s
     ) external nonReentrant returns (uint256 id) {
-
         try IERC20Permit(address(token)).permit(msg.sender, address(this), t.budget, deadline, v, r, s) {} catch {}
         id = _create(t);
     }
 
     function _create(Terms memory t) internal returns (uint256 id) {
         if (t.agent == address(0) || t.agent == msg.sender || t.agent == address(this)) revert InvalidAgent();
-        if (t.payees.length == 0 || t.payees.length > MAX_PAYEES) revert BadPayeeList();
-        if (t.budget == 0 || t.perPaymentCap == 0 || t.perPaymentCap > t.budget || t.maxPayments == 0) {
-            revert BadLimits();
-        }
+        if (registry.tierOf(t.agent) != 0) revert InvalidAgent();
+        if (
+            t.budget == 0 || t.maxPayments == 0 || (t.tier1Cap == 0 && t.tier2Cap == 0) || t.tier1Cap > t.budget
+                || t.tier2Cap > t.budget
+        ) revert BadLimits();
         if (t.duration < MIN_DURATION || t.duration > MAX_DURATION) revert BadDuration();
 
         id = nextId++;
@@ -156,7 +171,8 @@ contract SentinelMandate is ReentrancyGuard {
             agent: t.agent,
             channelId: t.channelId,
             budget: t.budget,
-            perPaymentCap: t.perPaymentCap,
+            tier1Cap: t.tier1Cap,
+            tier2Cap: t.tier2Cap,
             spent: 0,
             expiresAt: expiresAt,
             maxPayments: t.maxPayments,
@@ -164,17 +180,8 @@ contract SentinelMandate is ReentrancyGuard {
             status: Status.Active
         });
 
-        for (uint256 i = 0; i < t.payees.length; i++) {
-            address p = t.payees[i];
-            if (p == address(0) || p == t.agent || p == address(this)) revert BadPayeeList();
-            if (_isPayee[id][p]) revert DuplicatePayee();
-            _isPayee[id][p] = true;
-            _payees[id].push(p);
-            emit PayeeAllowed(id, p);
-        }
-
         emit MandateCreated(
-            id, msg.sender, t.agent, t.channelId, t.budget, t.perPaymentCap, t.maxPayments, expiresAt
+            id, msg.sender, t.agent, t.channelId, t.budget, t.tier1Cap, t.tier2Cap, t.maxPayments, expiresAt
         );
 
         uint256 balBefore = token.balanceOf(address(this));
@@ -182,41 +189,47 @@ contract SentinelMandate is ReentrancyGuard {
         if (token.balanceOf(address(this)) - balBefore != t.budget) revert UnexpectedReceivedAmount();
     }
 
-    function pay(uint256 id, address to, uint256 amount, bytes32 reasonHash) external nonReentrant {
+    function pay(uint256 id, address to, uint256 amount, bytes32 reasonHash)
+        external
+        nonReentrant
+        returns (uint256 paymentId)
+    {
         Mandate storage m = _mandates[id];
         if (msg.sender != m.agent) revert NotAgent();
 
-        Reason r = _validate(m, id, to, amount);
+        (Reason r, uint8 tier) = _validate(m, to, amount);
         if (r != Reason.Ok) _revertFor(r);
 
         m.spent += amount;
         m.paymentsMade += 1;
-        emit Paid(id, to, amount, m.paymentsMade, reasonHash);
+        paymentId = nextPaymentId++;
+        _payments[paymentId] = Payment(id, to, m.owner, amount, uint64(block.timestamp), tier);
+        emit Paid(id, paymentId, to, amount, m.paymentsMade, tier, reasonHash);
 
         token.safeTransfer(to, amount);
     }
 
     function checkPayment(uint256 id, address to, uint256 amount) external view returns (bool ok, Reason reason) {
-        reason = _validate(_mandates[id], id, to, amount);
+        (reason,) = _validate(_mandates[id], to, amount);
         ok = reason == Reason.Ok;
     }
 
-    function _validate(Mandate storage m, uint256 id, address to, uint256 amount)
-        internal
-        view
-        returns (Reason)
-    {
+    function _validate(Mandate storage m, address to, uint256 amount) internal view returns (Reason, uint8) {
         Status s = m.status;
-        if (s == Status.None) return Reason.NoSuchMandate;
-        if (s == Status.Paused) return Reason.Paused;
-        if (s != Status.Active) return Reason.Ended;
-        if (block.timestamp >= m.expiresAt) return Reason.Expired;
-        if (!_isPayee[id][to]) return Reason.PayeeNotInMandate;
-        if (amount == 0) return Reason.ZeroAmount;
-        if (amount > m.perPaymentCap) return Reason.OverPaymentCap;
-        if (m.paymentsMade >= m.maxPayments) return Reason.PaymentLimitReached;
-        if (m.spent + amount > m.budget) return Reason.OverBudget;
-        return Reason.Ok;
+        if (s == Status.None) return (Reason.NoSuchMandate, 0);
+        if (s == Status.Paused) return (Reason.Paused, 0);
+        if (s != Status.Active) return (Reason.Ended, 0);
+        if (block.timestamp >= m.expiresAt) return (Reason.Expired, 0);
+        if (to == m.agent || to == m.owner) return (Reason.VendorNotEligible, 0);
+        uint8 tier = registry.tierOf(to);
+        if (tier == 0) return (Reason.VendorNotEligible, 0);
+        uint256 cap = tier == 1 ? m.tier1Cap : m.tier2Cap;
+        if (cap == 0) return (Reason.TierNotAllowed, tier);
+        if (amount == 0) return (Reason.ZeroAmount, tier);
+        if (amount > cap) return (Reason.OverTierCap, tier);
+        if (m.paymentsMade >= m.maxPayments) return (Reason.PaymentLimitReached, tier);
+        if (m.spent + amount > m.budget) return (Reason.OverBudget, tier);
+        return (Reason.Ok, tier);
     }
 
     function _revertFor(Reason r) internal pure {
@@ -224,9 +237,10 @@ contract SentinelMandate is ReentrancyGuard {
         if (r == Reason.Paused) revert MandatePausedError();
         if (r == Reason.Ended) revert MandateEndedError();
         if (r == Reason.Expired) revert MandateExpired();
-        if (r == Reason.PayeeNotInMandate) revert PayeeNotInMandate();
+        if (r == Reason.VendorNotEligible) revert VendorNotEligible();
+        if (r == Reason.TierNotAllowed) revert TierNotAllowed();
         if (r == Reason.ZeroAmount) revert ZeroAmount();
-        if (r == Reason.OverPaymentCap) revert OverPaymentCap();
+        if (r == Reason.OverTierCap) revert OverTierCap();
         if (r == Reason.PaymentLimitReached) revert PaymentLimitReached();
         revert OverBudget();
     }
@@ -261,9 +275,10 @@ contract SentinelMandate is ReentrancyGuard {
     function setAgent(uint256 id, address newAgent) external {
         Mandate storage m = _ownedBy(id);
         if (m.status != Status.Active && m.status != Status.Paused) revert WrongState();
-        if (newAgent == address(0) || newAgent == m.owner || newAgent == address(this) || _isPayee[id][newAgent]) {
-            revert InvalidAgent();
-        }
+        if (
+            newAgent == address(0) || newAgent == m.owner || newAgent == address(this)
+                || registry.tierOf(newAgent) != 0
+        ) revert InvalidAgent();
         emit AgentChanged(id, m.agent, newAgent);
         m.agent = newAgent;
     }
@@ -285,12 +300,23 @@ contract SentinelMandate is ReentrancyGuard {
         return _mandates[id];
     }
 
-    function getPayees(uint256 id) external view returns (address[] memory) {
-        return _payees[id];
+    function getPayment(uint256 paymentId) external view returns (Payment memory) {
+        return _payments[paymentId];
     }
 
-    function isPayee(uint256 id, address who) external view returns (bool) {
-        return _isPayee[id][who];
+    function paymentInfo(uint256 paymentId)
+        external
+        view
+        returns (address vendor, address buyer, uint256 amount, uint64 paidAt)
+    {
+        Payment storage p = _payments[paymentId];
+        return (p.vendor, p.buyer, p.amount, p.paidAt);
+    }
+
+    function capFor(uint256 id, address vendor) external view returns (uint256) {
+        uint8 tier = registry.tierOf(vendor);
+        if (tier == 0) return 0;
+        return tier == 1 ? _mandates[id].tier1Cap : _mandates[id].tier2Cap;
     }
 
     function remaining(uint256 id) public view returns (uint256) {
