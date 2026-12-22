@@ -1,3 +1,4 @@
+import { approvedSellers } from "@sentinel/engine/sellers";
 import { randomUUID } from "node:crypto";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import { Card, CardText, slackText, taskCard, type createSentinelSlack, type RunStatus, type TaskProgress, type ThreadState } from "@sentinel/engine/slack";
@@ -118,6 +119,10 @@ export async function publishTask(bot: Bot, channel: string, owner: string, task
   await bot.thread(id).setState({ task });
   await bot.getState().appendToList(taskListKey(channel), id, { maxLength: 50, ttlMs: taskTtl });
   await appendLog(bot, id, { kind: "event", text: source === "web" ? "Task created from the dashboard" : "Task created in Slack" });
+  if (approvedSellers(task.vendors).length) {
+    const { handleRequest } = await import("./requests");
+    await handleRequest(bot, id, owner, task.description, true);
+  }
   return id;
 }
 

@@ -1,0 +1,115 @@
+import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
+import { dollars, type Task } from "@sentinel/engine/purchases";
+import { approvedSellers, products, type Exchange, type Offer, type Purchase, type SellerId } from "@sentinel/engine/sellers";
+import { agentPath, cardPath, message, messageData, responseSchema, type SellerRequest } from "./a2a";
+
+const patterns = {
+  "wireless-mouse": "wireless (?:mouse|mice)",
+  "usb-c-hub": "usb-c hubs?",
+  "mechanical-keyboard": "mechanical keyboards?",
+} as const;
+const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export function planRequest(description: string, now: number): Purchase | undefined {
+  for (const product of Object.keys(patterns) as Purchase["product"][]) {
+    const match = new RegExp(`^buy\\s+(one|[1-9]\\d{0,2})\\s+${patterns[product]}\\b`, "i").exec(description.trim());
+    if (!match) continue;
+    const quantity = match[1].toLowerCase() === "one" ? 1 : Number(match[1]);
+    if (quantity > 100) return;
+    const deadline = /\bby\s+([^.!,]+?)(?=[.!,]|$)/i.exec(description)?.[1].trim();
+    if (!deadline) return { product, quantity };
+    const weekday = weekdays.findIndex(day => day.toLowerCase() === deadline.toLowerCase());
+    const date = new Date(now);
+    if (weekday >= 0) {
+      date.setUTCDate(date.getUTCDate() + (7 + weekday - date.getUTCDay()) % 7);
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
+      date.setTime(Date.parse(deadline));
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== deadline) return;
+    } else return;
+    date.setUTCHours(23, 59, 59, 999);
+    if (date.getTime() > now) return { product, quantity, deliverBy: date.getTime() };
+  }
+}
+
+export function requestedAutoLimit(description: string) {
+  return dollars(/\b(?:spend )?up to (\d+(?:\.\d+)?) USDC automatically\b/i.exec(description)?.[1]);
+}
+
+export async function negotiatePurchase(task: Task, origin: string, now = Date.now()) {
+  const purchase = planRequest(task.description, now);
+  const selected = approvedSellers(task.vendors);
+  const cardResolver = new DefaultAgentCardResolver({ fetchImpl: boundedFetch });
+  const factory = new ClientFactory({
+    cardResolver,
+    transports: [new JsonRpcTransportFactory({ fetchImpl: boundedFetch })],
+  });
+  const conversation: Exchange[] = [];
+  const offers: Offer[] = [];
+  const invalid: Offer[] = [];
+  const finalize = new Map<string, (offer: Offer) => Promise<boolean>>();
+
+  if (!purchase) return { purchase, selected, conversation, invalid, offer: undefined };
+  for (const seller of selected) {
+    try {
+      const card = await cardResolver.resolve(origin, cardPath(seller.id));
+      const advertised = card.supportedInterfaces.find(binding => binding.protocolBinding === "JSONRPC" && binding.protocolVersion === "1.0");
+      if (!advertised || new URL(advertised.url).pathname !== agentPath(seller.id) || card.name !== seller.name) {
+        throw new Error("Unexpected seller Agent Card.");
+      }
+      const client = await factory.createFromAgentCard({
+        ...card, supportedInterfaces: [{ ...advertised, url: new URL(agentPath(seller.id), origin).href }],
+      });
+      let contextId = "";
+      const send = async (request: SellerRequest, reason: string) => {
+        const outgoing = message({ ...request, reason }, undefined, contextId);
+        conversation.push({ id: outgoing.messageId, from: "Negotiator", to: seller.name, reason,
+          amount: request.kind === "counter" ? request.amount : "offer" in request ? request.offer.amount : undefined });
+        const reply = await client.sendMessage({ message: outgoing, tenant: "", configuration: undefined, metadata: undefined });
+        if (!("parts" in reply)) throw new Error("Expected an A2A message.");
+        contextId = reply.contextId;
+        const data = responseSchema.parse(messageData(reply));
+        conversation.push({ id: reply.messageId, from: seller.name, to: "Negotiator", reason: data.reason, amount: data.offer?.amount });
+        return data;
+      };
+      const opening = await send({ kind: "quote", ...purchase },
+        `Can you quote ${purchase.quantity} × ${products[purchase.product]} with delivery?`);
+      if (opening.kind !== "offer" || !matches(opening.offer, purchase, seller.id)) continue;
+      const first = opening.offer;
+      const bid = (BigInt(first.amount) * BigInt(85)) / BigInt(100);
+      const counter = await send({ kind: "counter", ...purchase, offer: first, amount: String(bid || BigInt(1)) },
+        "Can you improve the total for this quantity?");
+      if (counter.kind !== "offer" || !matches(counter.offer, purchase, seller.id)) continue;
+      const offer = counter.offer;
+      if (offer.payee !== seller.wallet) {
+        invalid.push(offer);
+        await send({ kind: "walk-away", offer }, "The receiving wallet differs from the approved seller wallet.");
+        continue;
+      }
+      offers.push(offer);
+      finalize.set(offer.id, async candidate => {
+        const reply = await send({ kind: "accept", offer: candidate }, "These commercial terms are our best eligible option.");
+        return reply.kind === "accepted" && !!reply.offer &&
+          JSON.stringify(reply.offer) === JSON.stringify(candidate);
+      });
+    } catch {
+      conversation.push({ id: `${seller.id}-failure`, from: "Negotiator", to: seller.name,
+        reason: "Could not obtain a valid reply from this seller." });
+    }
+  }
+
+  offers.sort((a, b) => BigInt(a.amount) < BigInt(b.amount) ? -1 : BigInt(a.amount) > BigInt(b.amount) ? 1 : a.deliveryHours - b.deliveryHours);
+  for (const offer of offers) {
+    if (await finalize.get(offer.id)!(offer).catch(() => false)) return { purchase, selected, conversation, invalid, offer };
+  }
+  return { purchase, selected, conversation, invalid, offer: undefined };
+}
+
+function matches(offer: Offer | undefined, request: Purchase, sellerId: SellerId): offer is Offer {
+  const now = Date.now();
+  return !!offer && offer.product === request.product && offer.quantity === request.quantity &&
+    offer.sellerId === sellerId && offer.expiresAt > now && offer.expiresAt <= now + 30 * 60_000 &&
+    (!request.deliverBy || now + offer.deliveryHours * 3_600_000 <= request.deliverBy);
+}
+
+const boundedFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(5_000) });

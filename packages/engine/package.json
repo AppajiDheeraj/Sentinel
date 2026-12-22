@@ -16,7 +16,8 @@
     "./agents": "./src/agents.ts",
     "./mandate": "./src/mandate.ts",
     "./slack": "./src/slack.ts",
-    "./purchases": "./src/purchases.ts"
+    "./purchases": "./src/purchases.ts",
+    "./sellers": "./src/sellers.ts"
   },
   "type": "module"
 }

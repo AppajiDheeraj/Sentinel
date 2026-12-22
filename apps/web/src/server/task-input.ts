@@ -1,10 +1,11 @@
-import { addVendor, parseTaskDetails, usdcDecimal, type Task } from "@sentinel/engine/purchases";
+import { requestedAutoLimit } from "./negotiation";
+import { addVendor, dollars, parseTaskDetails, usdcDecimal, type Task } from "@sentinel/engine/purchases";
 import { DashboardError } from "./dashboard";
 
 // Dashboard forms reuse the Slack setup validators, so both clients accept exactly the same limits.
 
 export type TaskInput = {
-  description?: string; budget?: string; cap?: string; count?: string; hours?: string; mandateId?: string;
+  description?: string; budget?: string; cap?: string; count?: string; hours?: string; mandateId?: string; autoPayLimit?: string;
   vendors?: { name?: string; wallet?: string }[];
 };
 
@@ -39,13 +40,18 @@ export function parseDetails(input: TaskInput, keepExpiry?: number) {
   if (!parsed.details) throw new InputError(parsed.errors);
   const { hours: duration, ...details } = parsed.details;
   const expiresAt = keepExpiry !== undefined && !hours ? keepExpiry : Date.now() + duration * 3_600_000;
-  return { ...details, mandateId: details.mandateId || undefined, expiresAt };
+  const auto = text(input.autoPayLimit).trim();
+  const limit = auto ? dollars(auto) : keepExpiry === undefined ? requestedAutoLimit(details.description) : undefined;
+  if ((auto && limit === undefined) || (limit !== undefined && (limit <= 0 || limit > BigInt(details.cap)))) {
+    throw new InputError({ autoPayLimit: "Enter a positive automatic limit at or below the task payment cap." });
+  }
+  return { ...details, autoPayLimit: limit?.toString(), mandateId: details.mandateId || undefined, expiresAt };
 }
 
 export function patchTaskDetails(task: Task, input: TaskInput) {
-  if (["description", "budget", "cap", "count", "hours", "mandateId"].every(key => !Object.hasOwn(input, key))) return {};
+  if (["description", "budget", "cap", "count", "hours", "mandateId", "autoPayLimit"].every(key => !Object.hasOwn(input, key))) return {};
   return parseDetails({
     description: task.description, budget: usdcDecimal(task.budget), cap: usdcDecimal(task.cap),
-    count: String(task.count), mandateId: task.mandateId, ...input,
+    count: String(task.count), mandateId: task.mandateId, autoPayLimit: task.autoPayLimit ? usdcDecimal(task.autoPayLimit) : "", ...input,
   }, task.expiresAt);
 }

@@ -4,7 +4,7 @@
 // The engine is clock-free: engine.sample(t) returns the SVG paths for time t; this file only draws them.
 import Image from "next/image";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { CREW } from "./crew";
+import { mascot, type MascotId } from "./crew";
 import { mixHex, COLOR_BY_ID, SHAPE_BY_ID } from "./bloub/skins";
 import { EXPRESSION_BY_ID } from "./bloub/expressions";
 import { NOTIF_BLUE } from "./bloub/decor";
@@ -12,7 +12,6 @@ import { BotEngine, type BotFrame } from "./bloub/engine";
 import { RAYON } from "./bloub/repere";
 import type { StateId } from "./bloub/states";
 import { useIsDark } from "./theme";
-import type { AgentId } from "./crew";
 
 // bloub's viewBox is ±158 to leave room for orbit rings; avatars crop tighter so the body fills the circle,
 // and rings simply spill over (the svg has overflow: visible).
@@ -36,7 +35,7 @@ function subscribe(f: (t: number) => void) {
 }
 const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-type Props = { id: AgentId; size: number; working?: boolean; asleep?: boolean; typing?: boolean };
+type Props = { id: MascotId; size: number; working?: boolean; asleep?: boolean; typing?: boolean };
 
 export function AgentAvatar(props: Props) {
   if (props.id === "sentinel") {
@@ -46,7 +45,7 @@ export function AgentAvatar(props: Props) {
 }
 
 function SpecialistAvatar({ id, size, working, asleep, typing }: Props) {
-  const crew = CREW[id];
+  const crew = mascot(id);
   const dark = useIsDark();
   const paper = dark ? PAPER.dark : PAPER.light;
   const ink = COLOR_BY_ID.get(crew.color)?.hex ?? "#0a0a0c";
@@ -147,7 +146,7 @@ function SpecialistAvatar({ id, size, working, asleep, typing }: Props) {
 }
 
 /** Overlapping mini faces, like "6 messages with ●●●". */
-export function FaceStack({ ids, size = 18 }: { ids: AgentId[]; size?: number }) {
+export function FaceStack({ ids, size = 18 }: { ids: MascotId[]; size?: number }) {
   return (
     <span className="face-stack">
       {ids.map((id) => (
