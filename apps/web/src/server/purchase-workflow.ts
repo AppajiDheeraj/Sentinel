@@ -51,9 +51,10 @@ async function postApproval(run: Run, quote: PaymentQuote, risk: string, offer?:
 
 type Outcome = { title: string; status: RunStatus; summary: string; notes?: AgentNote[]; offer?: Offer; conversation?: Exchange[] };
 
-async function executeApproved(threadId: string, approvedTask: Task, quote: PaymentQuote, deadline: number, offer?: Offer, automatic = false, replacementMandate = false): Promise<Outcome> {
+async function executeApproved(threadId: string, approvedTask: Task, quote: PaymentQuote, deadline: number, offer?: Offer, automatic = false, replacementMandate = false, messageId = ""): Promise<Outcome> {
   "use step";
-  const { readStoredTask } = await import("@sentinel/engine/slack");
+  const { readStoredTask, withStore } = await import("@sentinel/engine/slack");
+  const { createReceipt, refusalFor } = await import("./trust");
   const task = await readStoredTask(threadId);
   const now = Date.now();
   if (now >= deadline) return { title: "Approval expired", status: "expired", summary: "The approval window closed." };
@@ -71,10 +72,17 @@ async function executeApproved(threadId: string, approvedTask: Task, quote: Paym
   if (automatic && (!task.autoPayLimit || BigInt(quote.amount) > BigInt(task.autoPayLimit))) {
     return { title: "Outside task limits", status: "outside", summary: "The automatic limit changed. Start a new task." };
   }
+  // Tiers can change while an approval waits, so check them at execution time.
+  const trustRefusal = await withStore(store => refusalFor(store, threadId, task, quote.payee, quote.amount));
+  if (trustRefusal) return { title: "Blocked by vendor tier", status: "outside", summary: trustRefusal };
   const contract = await simulatePayment(quote, task.mandateId, !!offer);
   if (offer && contract.status === "rejected" && contract.code === "OverPaymentCap") {
     return { title: "On-chain authorization required", status: "authorization",
       summary: "The mandate contract refused this amount (OverPaymentCap). Create a replacement mandate with sufficient authorization and update the task’s mandate ID before the offer expires." };
+  }
+  if (contract.status !== "rejected") {
+    await withStore(store => createReceipt(store, { id: messageId, taskId: threadId, wallet: quote.payee, amount: quote.amount,
+      description: offer ? `${offer.quantity} × ${products[offer.product]}` : task.description, contract: contract.status }));
   }
   const titles = { passed: "Simulation passed", rejected: "Simulation rejected", unavailable: "Simulation unavailable" };
   return { title: titles[contract.status], status: contract.status, summary: contract.message };
@@ -105,11 +113,14 @@ async function report(
 
 }
 
-async function collectOffers(task: Task) {
+async function collectOffers(task: Task, threadId: string) {
   "use step";
   const { negotiatePurchase } = await import("./negotiation");
   const origin = process.env.SENTINEL_A2A_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
-  return negotiatePurchase(task, origin);
+  const { withStore } = await import("@sentinel/engine/slack");
+  const { readTiers, tierSpent } = await import("./trust");
+  const [tiers, spent] = await withStore(async store => [await readTiers(store), await tierSpent(store, threadId)] as const);
+  return negotiatePurchase(task, origin, tiers, spent);
 }
 
 async function checkInvalidOffer(offer: Offer, mandateId?: string) {
@@ -133,7 +144,7 @@ export async function purchaseWorkflow(run: Run) {
   const unavailable = "Assessment unavailable.";
   const expiredTask: Outcome = { title: "Task expired", status: "expired", summary: "Create a new task to continue." };
   if (run.purchase) {
-    const result = await collectOffers(task);
+    const result = await collectOffers(task, threadId);
     ({ offer, conversation } = result);
     const probe = result.invalid[0];
     const probeVerdict = probe && await checkInvalidOffer(probe, task.mandateId);
@@ -141,14 +152,14 @@ export async function purchaseWorkflow(run: Run) {
       { agent: "Planner", text: result.purchase
         ? `Source ${result.purchase.quantity} × ${products[result.purchase.product]}.`
         : "Use a catalog item and a quantity, for example Buy 10 wireless mice." },
-      { agent: "Scout", text: `Approved seller agents: ${result.selected.map(seller => seller.name).join(", ") || "none"}.` },
+      { agent: "Scout", text: `Eligible seller agents: ${result.selected.map(seller => seller.name).join(", ") || "none"}.` },
       ...(probeVerdict ? [{ agent: "Guardian" as const, text: `${probeVerdict.guardian} ${probeVerdict.contract}` }] : []),
     ];
     if (!offer) {
       await report(threadId, messageId, {
         title: probe ? "Unapproved recipient" : "No eligible offer",
         status: probeVerdict ? probeVerdict.status : "unavailable",
-        summary: probeVerdict ? probeVerdict.contract : "No approved seller returned acceptable terms. Review the conversation or create a new task.",
+        summary: probeVerdict ? probeVerdict.contract : "No eligible vendor returned terms within the tier budgets. Review the conversation or create a new task.",
         notes: contextNotes.map(note => note.agent === "Guardian" && probeVerdict ? { ...note, text: probeVerdict.guardian } : note), conversation, offer: probe,
       }, probe);
       return;
@@ -187,12 +198,12 @@ export async function purchaseWorkflow(run: Run) {
   ];
   const automatic = !!(offer && task.autoPayLimit && BigInt(quote.amount) <= BigInt(task.autoPayLimit));
   if (automatic) {
-    let result = await executeApproved(threadId, task, quote, deadline, offer, true);
+    let result = await executeApproved(threadId, task, quote, deadline, offer, true, false, messageId);
     while (result.status === "authorization" && Date.now() < deadline) {
       await report(threadId, messageId, { ...result, offer, conversation, notes: reviewNotes,
         summary: `${result.summary}\n\nUSDC moved: 0.` }, quote);
       await sleep(new Date(Math.min(deadline, Date.now() + 30_000)));
-      result = await executeApproved(threadId, task, quote, deadline, offer, true, true);
+      result = await executeApproved(threadId, task, quote, deadline, offer, true, true, messageId);
     }
     await report(threadId, messageId, {
       ...result, offer, conversation,
@@ -224,7 +235,7 @@ export async function purchaseWorkflow(run: Run) {
 
   const expired = decision === "expired" || Date.now() >= deadline;
   let result: Outcome = expired ? { title: "Approval expired", status: "expired", summary: "The approval window closed." }
-    : decision ? await executeApproved(threadId, task, quote, deadline, offer).catch((): Outcome => ({
+    : decision ? await executeApproved(threadId, task, quote, deadline, offer, false, false, messageId).catch((): Outcome => ({
       title: "Simulation unavailable", status: "unavailable", summary: "Sentinel could not check the current task or contract.",
     }))
       : { title: "Quote rejected", status: "declined", summary: "The owner rejected this quote." };
@@ -235,7 +246,7 @@ export async function purchaseWorkflow(run: Run) {
       report(dm.threadId, dm.messageId, waiting, quote, { threadId, label: "View task" }),
     ]);
     await sleep(new Date(Math.min(deadline, Date.now() + 30_000)));
-    result = await executeApproved(threadId, task, quote, deadline, offer, false, true);
+    result = await executeApproved(threadId, task, quote, deadline, offer, false, true, messageId);
   }
   const summary = !expired && decision === true
     ? offer ? result.summary : await verify(result.summary).catch(() => unavailable)

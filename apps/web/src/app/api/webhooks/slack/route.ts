@@ -1,4 +1,3 @@
-import { withVendorButton } from "../../../../server/slack-setup";
 import { after } from "next/server";
 import { sentinelSlack } from "../../../../server/slack";
 
@@ -8,5 +7,5 @@ export async function POST(request: Request) {
   const response = await sentinelSlack.webhooks.slack(request, {
     waitUntil: (task) => after(() => task),
   });
-  return withVendorButton(response, sentinelSlack);
+  return response;
 }

@@ -1,4 +1,5 @@
-import { approvedSellers } from "@sentinel/engine/sellers";
+import { readTiers } from "./trust";
+import { InputError } from "./task-input";
 import { randomUUID } from "node:crypto";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import { Card, CardText, slackText, taskCard, type createSentinelSlack, type RunStatus, type TaskProgress, type ThreadState } from "@sentinel/engine/slack";
@@ -110,8 +111,15 @@ export async function listTasks(bot: Bot, channel: string): Promise<TaskSummary[
   return tasks.filter(task => task !== undefined).map(({ log: _log, runs: _runs, slackUrl: _url, ...summary }) => summary);
 }
 
+export async function assertBuyable(bot: Bot, task: Task) {
+  if (task.trustedOnly && !Object.values(await readTiers(bot.getState())).includes(2)) {
+    throw new InputError({ trustedOnly: "No vendor is Tier 2 yet. Vendors earn it from good reviews, so allow Tier 1 for now." });
+  }
+}
+
 /** Post the task card in the channel; its Slack thread becomes the task's identity for both clients. */
 export async function publishTask(bot: Bot, channel: string, owner: string, task: Task, source: "slack" | "web") {
+  await assertBuyable(bot, task);
   const slack = bot.getAdapter("slack");
   const destination = slack.encodeThreadId({ channel, threadTs: "" });
   const message = await slack.postMessage(destination, taskCard(task, owner));
@@ -119,10 +127,8 @@ export async function publishTask(bot: Bot, channel: string, owner: string, task
   await bot.thread(id).setState({ task });
   await bot.getState().appendToList(taskListKey(channel), id, { maxLength: 50, ttlMs: taskTtl });
   await appendLog(bot, id, { kind: "event", text: source === "web" ? "Task created from the dashboard" : "Task created in Slack" });
-  if (approvedSellers(task.vendors).length) {
-    const { handleRequest } = await import("./requests");
-    await handleRequest(bot, id, owner, task.description, true);
-  }
+  const { handleRequest } = await import("./requests");
+  await handleRequest(bot, id, owner, task.description, true);
   return id;
 }
 
@@ -138,6 +144,7 @@ export async function updateTask(bot: Bot, id: string, owner: string, change: (t
     const task = change(current);
     const summary = describeChange(current, task);
     if (summary === "No changes.") return { task: current, summary };
+    await assertBuyable(bot, task);
     await thread.setState({ task });
     const slack = bot.getAdapter("slack");
     await slack.editMessage(id, slack.decodeThreadId(id).threadTs, taskCard(task, owner));
@@ -157,7 +164,9 @@ export function describeChange(before: Task, after: Task) {
     before.count !== after.count && `${after.count} allowed payments`,
     before.expiresAt !== after.expiresAt && "active duration",
     before.mandateId !== after.mandateId && "mandate ID",
-    JSON.stringify(before.vendors) !== JSON.stringify(after.vendors) && `${after.vendors.length} approved vendors`,
+    before.trustedOnly !== after.trustedOnly && (after.trustedOnly ? "Tier 2 vendors only" : "Tier 1 vendors allowed"),
+    before.tier2Budget !== after.tier2Budget && after.tier2Budget && `Tier 2 budget ${usdc(after.tier2Budget)}`,
+    before.tier1Budget !== after.tier1Budget && after.tier1Budget && `Tier 1 budget ${usdc(after.tier1Budget)}`,
   ].filter(Boolean);
   return changes.length ? `Updated ${changes.join(", ")}.` : "No changes.";
 }

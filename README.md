@@ -13,13 +13,15 @@
 
 [Run locally](#run-locally) · [Connect a wallet](#connect-a-wallet) · [Record the demo](#record-the-demo) · [Pitch deck](docs/Ash_Sentinel.pdf)
 
-Sentinel is a ChainShift hackathon project. Give it a purchasing task, add the vendors and receiving wallets you trust, and set the budget, cap, payment count and expiry. The six buyer roles plan the purchase, negotiate with selected demo sellers, and check the agreed offer. The owner reviews offers above the automatic limit.
+Sentinel is a ChainShift hackathon project. Give it a purchasing task and set how much trust you require from vendors, the budgets, cap, payment count and expiry. The six buyer roles plan the purchase, negotiate with selected demo sellers, and check the agreed offer. The owner reviews offers above the automatic limit.
 
 An eligible offer in this demo calls the existing mandate contract in simulation mode. Each receipt records the result and **0 USDC moved**. A simulated payment consumes zero payment slots.
 
 ## What you can do
 
-- Create, edit and search tasks in the dashboard. In Slack, use the Sentinel Home tab to set up tasks, manage vendors and revisit recent threads.
+- Create, edit and search tasks in the dashboard. In Slack, use the Sentinel Home tab to set up tasks and revisit recent threads.
+- See the four demo vendors and their trust tiers on the **Vendors** page. You can demote a vendor there or from a task. Reviews move vendors up or down, as a stand-in until the scoring algorithm (built separately) is connected.
+- Get an NFT receipt for each approved order, in the task chat and on the **Receipts** page. Mint it, flip it and leave a star review. Minting is simulated; `apps/web/src/server/mint.ts` is where the real mint plugs in.
 - Review one conversation per task. Dashboard messages are mirrored into its Slack thread, and Slack replies to Sentinel appear in the dashboard.
 - Open **Task details → Crew** to see all six roles. Expand **Consulted** under a plan or quote to read the specialists' individual notes.
 - Approve or reject the same proposal from the dashboard or the owner's private Slack DM. The first decision wins. Proposals expire within 30 minutes or when the task expires, whichever comes first.
@@ -111,15 +113,28 @@ The ID is assigned only when the mandate creation transaction succeeds and is sc
 
 Run the app with Slack, Redis, and the dashboard passcode configured. For contract verdicts, configure a funded demo mandate on Base Sepolia using only test funds. Use an 80 USDC on-chain cap, a budget of at least 100 USDC, at least one remaining payment, and the dummy seller wallets listed below. Leave the redirected wallet ending in `4444` off the mandate. An isolated local EVM on chain ID 31337 also works. Set `SENTINEL_A2A_URL` to the app origin if the workflow cannot reach the app at `127.0.0.1:$PORT`.
 
-On the dashboard choose **New task**, enter `Buy 10 wireless mice. You can spend up to 80 USDC automatically.`, and set the task budget and max per payment to **100 USDC**. The automatic limit comes from the request or the **Automatic simulation limit** field. Add an optional delivery deadline as `by Friday` or `by YYYY-MM-DD`. The demo uses end of day UTC and screens offers against the seller’s delivery estimate. Saving the task starts negotiation with the selected sellers.
+### Vendor tiers
 
-| Select only | Demo payee | Expected result |
+| Tier | Meaning | Orders |
 | --- | --- | --- |
-| Pixel Supply | `0x1111111111111111111111111111111111111111` | 76 USDC. The workflow automatically simulates the payment. |
-| Circuit Depot | `0x2222222222222222222222222222222222222222` | 86 USDC. Reject to stop. Approve to see the 80 USDC contract cap refuse the offer. The workflow waits for a replacement mandate until the offer expires. |
-| Flash Electronics | `0x3333333333333333333333333333333333333333` | 60 USDC with an out-of-mandate payout address. Guardian flags it. A read-only contract simulation returns `PayeeNotInMandate` with 0 USDC moved. |
+| 2 | Trusted | Spends the task's Tier 2 budget and is preferred over Tier 1 |
+| 1 | Unproven, every vendor's starting tier | Spends the Tier 1 budget, if the task allows Tier 1 |
+| 0 | Malicious | Never receives an order |
 
-Open **A2A conversation** on the offer for the exchanged messages. **Task details → Seller Agent Cards** links to the approved sellers. The [A2A directory](http://localhost:3000/api/a2a) links to all nine cards. The dashboard and Slack thread show the same outcome. Each Slack run has one activity reply containing the seller negotiation and the crew assessments, with a mascot beside each speaker. Slack loads the mascots from the public HTTPS origin in `SENTINEL_PUBLIC_URL`. Above the automatic limit, the owner can answer in either the dashboard or the private Slack approval message.
+Tiers are checked again when a payment executes, so demoting a vendor blocks a pending approval. The app enforces tiers and tier budgets. The mandate contract still enforces payees, cap, count and expiry.
+
+On the dashboard choose **New task**, enter `Buy 10 wireless mice. You can spend up to 80 USDC automatically.`, and keep **Also buy from Tier 1 vendors** ticked, with the Tier 2 budget at **100**, the Tier 1 budget at **80** and the max per payment at **100 USDC**. The automatic limit comes from the request or the **Automatic simulation limit** field. Add an optional delivery deadline as `by Friday` or `by YYYY-MM-DD`. Saving the task starts negotiation with every eligible vendor.
+
+| Vendor | Demo payee | Offer for 10 mice |
+| --- | --- | --- |
+| Vendor 1 | `0x1111111111111111111111111111111111111111` | 76 USDC |
+| Vendor 2 | `0x2222222222222222222222222222222222222222` | 86 USDC. Over the 80 USDC Tier 1 budget, so it needs Tier 2 (from good reviews) to see the contract cap refuse it. |
+| Vendor 3 | `0x3333333333333333333333333333333333333333` | 60 USDC with an out-of-mandate payout address. Guardian flags it. |
+| Vendor 4 | `0x5555555555555555555555555555555555555555` | 82 USDC |
+
+Add all four vendor wallets to the demo mandate.
+
+Open **A2A conversation** on the offer for the exchanged messages. **Task details → Vendors** links to each Agent Card. The [A2A directory](http://localhost:3000/api/a2a) links to all ten cards. The dashboard and Slack thread show the same outcome. Each Slack run has one activity reply containing the seller negotiation and the crew assessments, with a mascot beside each speaker. Slack loads the mascots from the public HTTPS origin in `SENTINEL_PUBLIC_URL`. Above the automatic limit, the owner can answer in either the dashboard or the private Slack approval message.
 
 The app uses `eth_call` and reports 0 USDC moved in every simulation. A passing simulation leaves order confirmation and delivery pending. With no demo RPC or mandate configured the contract verdict reads **Simulation unavailable**.
 

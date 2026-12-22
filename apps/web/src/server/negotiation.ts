@@ -1,5 +1,6 @@
 import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
 import { dollars, type Task } from "@sentinel/engine/purchases";
+import { tierBudget, type Spent, type Tiers } from "@sentinel/engine/trust";
 import { approvedSellers, products, type Exchange, type Offer, type Purchase, type SellerId } from "@sentinel/engine/sellers";
 import { agentPath, cardPath, message, messageData, responseSchema, type SellerRequest } from "./a2a";
 
@@ -35,9 +36,10 @@ export function requestedAutoLimit(description: string) {
   return dollars(/\b(?:spend )?up to (\d+(?:\.\d+)?) USDC automatically\b/i.exec(description)?.[1]);
 }
 
-export async function negotiatePurchase(task: Task, origin: string, now = Date.now()) {
+export async function negotiatePurchase(task: Task, origin: string, tiers: Tiers, spent: Spent = {}, now = Date.now()) {
   const purchase = planRequest(task.description, now);
-  const selected = approvedSellers(task.vendors);
+  // Tier 0 is never contacted; Tier 1 only when the task allows it.
+  const selected = approvedSellers(task.vendors).filter(seller => tierBudget(task, tiers[seller.id]) > BigInt(0));
   const cardResolver = new DefaultAgentCardResolver({ fetchImpl: boundedFetch });
   const factory = new ClientFactory({
     cardResolver,
@@ -85,6 +87,11 @@ export async function negotiatePurchase(task: Task, origin: string, now = Date.n
         await send({ kind: "walk-away", offer }, "The receiving wallet differs from the approved seller wallet.");
         continue;
       }
+      const tier = tiers[seller.id];
+      if (BigInt(offer.amount) > tierBudget(task, tier) - (spent[tier] ?? BigInt(0))) {
+        await send({ kind: "walk-away", offer }, `This exceeds what is left in the Tier ${tier} budget.`);
+        continue;
+      }
       offers.push(offer);
       finalize.set(offer.id, async candidate => {
         const reply = await send({ kind: "accept", offer: candidate }, "These commercial terms are our best eligible option.");
@@ -97,7 +104,8 @@ export async function negotiatePurchase(task: Task, origin: string, now = Date.n
     }
   }
 
-  offers.sort((a, b) => BigInt(a.amount) < BigInt(b.amount) ? -1 : BigInt(a.amount) > BigInt(b.amount) ? 1 : a.deliveryHours - b.deliveryHours);
+  // A trusted vendor wins over a cheaper unproven one.
+  offers.sort((a, b) => tiers[b.sellerId] - tiers[a.sellerId] || (BigInt(a.amount) < BigInt(b.amount) ? -1 : BigInt(a.amount) > BigInt(b.amount) ? 1 : a.deliveryHours - b.deliveryHours));
   for (const offer of offers) {
     if (await finalize.get(offer.id)!(offer).catch(() => false)) return { purchase, selected, conversation, invalid, offer };
   }

@@ -3,10 +3,12 @@
 import { PanelLeft, PanelRight, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentAvatar, FaceStack } from "./Avatar";
-import { api, ApiError, type TaskDetail, type TaskInput, type TaskSummary } from "./api";
+import { api, ApiError, type TaskDetail, type TaskInput, type TaskSummary, type Receipt, type ReceiptAction, type VendorRecord } from "./api";
 import { Composer } from "./Composer";
 import { RightPanel, type PanelMode } from "./RightPanel";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, type View } from "./Sidebar";
+import { ReceiptsView } from "./ReceiptsView";
+import { VendorsView } from "./VendorsView";
 import { useThemePref } from "./theme";
 import { Transcript } from "./Transcript";
 
@@ -37,6 +39,10 @@ export function Dashboard() {
   const [toast, setToast] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelMode | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [view, setView] = useState<View>("tasks");
+  const [vendors, setVendors] = useState<VendorRecord[]>([]);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [busyOrder, setBusyOrder] = useState<string | null>(null);
   const panelToggle = useRef<HTMLButtonElement>(null);
   const closePanel = () => {
     setPanel(null);
@@ -57,9 +63,15 @@ export function Dashboard() {
     setError(e instanceof Error ? e.message : "Something went wrong.");
   }, []);
 
+  const loadOrders = useCallback(async () => {
+    const [{ vendors }, { receipts }] = await Promise.all([api.vendors(), api.receipts()]);
+    setVendors(vendors);
+    setReceipts(receipts);
+  }, []);
+
   const loadTasks = useCallback(async () => {
     try {
-      const { tasks } = await api.tasks();
+      const [{ tasks }] = await Promise.all([api.tasks(), loadOrders()]);
       setTasks(tasks);
       setError(null);
       setActiveId((id) => id ?? tasks[0]?.id ?? null);
@@ -68,19 +80,19 @@ export function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, [handle]);
+  }, [handle, loadOrders]);
 
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
   const loadDetail = useCallback(async (id: string) => {
     try {
-      const { task } = await api.task(id);
+      const [{ task }] = await Promise.all([api.task(id), loadOrders()]);
       // Ignore a slow response for a thread the owner already left.
       if (activeIdRef.current === id) setDetail(task);
     } catch (e) {
       handle(e);
     }
-  }, [handle]);
+  }, [handle, loadOrders]);
 
   useEffect(() => {
     void loadTasks();
@@ -112,7 +124,30 @@ export function Dashboard() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const showView = (next: View) => {
+    setView(next);
+    if (navOpen) closeNav();
+    if (next !== "tasks") setPanel(null);
+    else if (window.innerWidth > 1180) setPanel("view");
+  };
+
+  // Every order action can move a tier, so refresh both.
+  const orderAction = async (key: string, action: () => Promise<unknown>) => {
+    setBusyOrder(key);
+    try {
+      await action();
+      await loadOrders();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Not saved. Try again.");
+    } finally {
+      setBusyOrder(null);
+    }
+  };
+  const onReceipt = (id: string, change: ReceiptAction) => orderAction(id, () => api.receiptAction(id, change));
+  const onDemote = (sellerId: string, ref?: string) => orderAction(ref ?? sellerId, () => api.demote(sellerId, ref));
+
   const select = (id: string) => {
+    if (view !== "tasks") showView("tasks");
     setActiveId(id);
     setSentAt(null);
     if (navOpen) closeNav();
@@ -171,6 +206,7 @@ export function Dashboard() {
   };
 
   const startNew = () => {
+    setView("tasks");
     setPanel("create");
     setNavOpen(false);
   };
@@ -180,46 +216,60 @@ export function Dashboard() {
 
   return (
     <div className="app" data-panel={panel ? "" : undefined} data-nav={navOpen || undefined}>
-      <Sidebar tasks={tasks} loading={loading} activeId={activeId} onSelect={select} onNew={startNew} theme={theme} onTheme={setTheme} onSignOut={signOut} open={navOpen} onClose={closeNav} />
+      <Sidebar view={view} onView={showView} tasks={tasks} loading={loading} activeId={activeId} onSelect={select} onNew={startNew} theme={theme} onTheme={setTheme} onSignOut={signOut} open={navOpen} onClose={closeNav} />
       <div className="nav-scrim" aria-hidden onClick={closeNav} />
       <main className="chat">
         <header className="chat-header">
           <button ref={navToggle} className="icon-btn nav-toggle" aria-label="Open task threads" aria-expanded={navOpen} aria-controls="task-threads" onClick={() => setNavOpen(true)}>
             <PanelLeft size={18} />
           </button>
-          <AgentAvatar id="sentinel" size={24} working={busy} />
-          <h1 className="chat-title">{detail?.task.description ?? active?.task.description ?? "Sentinel"}</h1>
-          <span className="tag">{detail ? (expired ? "Expired" : detail.status) : "Purchasing within your limits"}</span>
-          <span className="spacer" />
-          <button ref={panelToggle} className="icon-btn round" aria-label={panel ? "Hide task details" : "Show task details"} aria-pressed={!!panel} onClick={() => setPanel((p) => (p ? null : "view"))}>
-            <PanelRight size={18} />
-          </button>
+          {view === "tasks" ? (
+            <>
+              <AgentAvatar id="sentinel" size={24} working={busy} />
+              <h1 className="chat-title">{detail?.task.description ?? active?.task.description ?? "Sentinel"}</h1>
+              <span className="tag">{detail ? (expired ? "Expired" : detail.status) : "Purchasing within your limits"}</span>
+              <span className="spacer" />
+              <button ref={panelToggle} className="icon-btn round" aria-label={panel ? "Hide task details" : "Show task details"} aria-pressed={!!panel} onClick={() => setPanel((p) => (p ? null : "view"))}>
+                <PanelRight size={18} />
+              </button>
+            </>
+          ) : <h1 className="chat-title">{view === "vendors" ? "Vendors" : "Receipts"}</h1>}
         </header>
-        <div className="chat-scroll" ref={scroller} onScroll={(e) => {
-          const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-        }}>
-          {error ? (
-            <div className="start">
-              <div className="card notice" role="alert"><div><div className="notice-title">Dashboard unavailable</div><div className="notice-text">{error}</div></div></div>
+        {view === "tasks" ? (
+          <>
+            <div className="chat-scroll" ref={scroller} onScroll={(e) => {
+              const el = e.currentTarget;
+              pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+            }}>
+              {error ? (
+                <div className="start">
+                  <div className="card notice" role="alert"><div><div className="notice-title">Dashboard unavailable</div><div className="notice-text">{error}</div></div></div>
+                </div>
+              ) : detail ? (
+                <Transcript detail={detail} awaiting={awaiting} deciding={deciding} onDecide={decide} orders={{ receipts, vendors, busy: busyOrder, onReceipt, onDemote }} />
+              ) : activeId ? (
+                <div className="start"><span className="shimmer">Loading the thread…</span></div>
+              ) : !loading ? (
+                <Start onNew={startNew} />
+              ) : null}
             </div>
-          ) : detail ? (
-            <Transcript detail={detail} awaiting={awaiting} deciding={deciding} onDecide={decide} />
-          ) : activeId ? (
-            <div className="start"><span className="shimmer">Loading the thread…</span></div>
-          ) : !loading ? (
-            <Start onNew={startNew} />
-          ) : null}
-        </div>
-        <Composer
-          placeholder={!detail ? "Pick or create a task first" : expired ? "This task has expired" : "Message Sentinel about this task"}
-          disabled={!detail || expired}
-          onSend={send}
-        />
+            <Composer
+              placeholder={!detail ? "Pick or create a task first" : expired ? "This task has expired" : "Message Sentinel about this task"}
+              disabled={!detail || expired}
+              onSend={send}
+            />
+          </>
+        ) : (
+          <div className="chat-scroll">
+            {view === "receipts" ? <ReceiptsView receipts={receipts} vendors={vendors} busy={busyOrder} onAction={onReceipt} />
+              : error ? <div className="page"><div className="form-failure" role="alert">{error}</div></div>
+              : <VendorsView vendors={vendors} busy={!!busyOrder} onDemote={onDemote} />}
+          </div>
+        )}
       </main>
       {panel && <div className="panel-scrim" onClick={closePanel} />}
       {panel && (
-        <RightPanel mode={panel} detail={detail} onMode={setPanel} onCreate={create} onUpdate={update} onClose={closePanel} />
+        <RightPanel mode={panel} detail={detail} vendors={vendors} onMode={setPanel} onCreate={create} onUpdate={update} onClose={closePanel} />
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
@@ -232,7 +282,7 @@ function Start({ onNew }: { onNew: () => void }) {
       <div className="start-hero">
         <div className="start-avatar"><AgentAvatar id="sentinel" size={72} asleep /></div>
         <h2>Hi, I'm Sentinel.</h2>
-        <p>Give me a purchasing task with a budget, a per-payment cap, and verified vendors. I'll plan it, review quotes with my crew, and bring you only the payments that need your approval. Your mandate contract has the final say.</p>
+        <p>Give me a purchasing task with a budget, a per-payment cap, and how much trust you require from vendors. I'll plan it, review quotes with my crew, and bring you only the payments that need your approval. Your mandate contract has the final say.</p>
         <div className="start-crew">
           <FaceStack ids={["sentinel", "planner", "scout", "negotiator", "guardian", "verifier"]} size={20} />
           <span>Sentinel and five specialists</span>
