@@ -62,7 +62,7 @@ const paymentAbi = parseAbi([
   "error NotAgent()",
 ]);
 
-export async function simulatePayment(quote: PaymentQuote, mandateId?: string) {
+export async function simulatePayment(quote: PaymentQuote, mandateId?: string, demo = false) {
   const { SENTINEL_RPC_URL: rpc, SENTINEL_MANDATE_ADDRESS: address, SENTINEL_AGENT_ADDRESS: account } = process.env;
   const id = mandateId || process.env.SENTINEL_MANDATE_ID;
   if (!rpc || !address || !isAddress(address) || !account || !isAddress(account)
@@ -72,6 +72,13 @@ export async function simulatePayment(quote: PaymentQuote, mandateId?: string) {
 
   try {
     const client = createPublicClient({ transport: http(rpc, { timeout: 8_000, retryCount: 0 }) });
+    if (demo) {
+      const chain = await client.getChainId();
+      const local = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(rpc).hostname);
+      if (chain !== 84532 && !(local && chain === 31337)) {
+        return { status: "unavailable", message: "Use Base Sepolia or a local demo chain (31337)." } as const;
+      }
+    }
     const code = await client.getCode({ address });
     if (!code || code === "0x") return { status: "unavailable", message: "No contract was found at the configured address." } as const;
     await client.simulateContract({
@@ -88,7 +95,7 @@ export async function simulatePayment(quote: PaymentQuote, mandateId?: string) {
       const selector = revert instanceof RpcRequestError ? revert.data : undefined;
       const code = revert instanceof ContractFunctionRevertedError ? revert.data?.errorName
         : paymentAbi.find(item => item.type === "error" && toFunctionSelector(`${item.name}()`) === selector)?.name;
-      return { status: "rejected", message: `The contract refused the simulated payment${code ? ` (${code})` : ""}.` } as const;
+      return { status: "rejected", code, message: `The contract refused the simulated payment${code ? ` (${code})` : ""}.` } as const;
     }
     return { status: "unavailable", message: "The contract RPC call failed." } as const;
   }

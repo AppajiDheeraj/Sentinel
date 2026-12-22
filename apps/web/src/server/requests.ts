@@ -12,7 +12,7 @@ export const help = "Ask Sentinel for a purchasing plan, or send quote <wallet> 
  * Handle one owner request for a task thread. Slack mentions and dashboard messages both land here,
  * so a request from either client starts the same workflow and shows up in both places.
  */
-export async function handleRequest(bot: Bot, threadId: string, owner: string, request: string) {
+export async function handleRequest(bot: Bot, threadId: string, owner: string, request: string, purchase = false) {
   if (!request) return reply(bot, threadId, help);
   if (request.length > 4_000) return reply(bot, threadId, "Keep the request within 4,000 characters.");
 
@@ -30,7 +30,7 @@ export async function handleRequest(bot: Bot, threadId: string, owner: string, r
     }
 
     if (isQuote && !quote) return reply(bot, threadId, help);
-    if (!quote) {
+    if (!quote && !purchase) {
       const decision = await decide(request);
       if (decision.intent === "help") return reply(bot, threadId, help);
       if (decision.intent === "status") {
@@ -38,7 +38,7 @@ export async function handleRequest(bot: Bot, threadId: string, owner: string, r
       }
     }
 
-    const summary = quote ? "Sentinel is checking this vendor quote and its spending limits." : "Sentinel is preparing a purchasing plan.";
+    const summary = purchase ? "Sentinel is negotiating with approved seller agents." : quote ? "Sentinel is checking this vendor quote and its spending limits." : "Sentinel is preparing a purchasing plan.";
     pending = await thread.post(reviewCard("Review in progress", summary, quote));
     const messageId = pending.id;
     const store = bot.getState();
@@ -46,7 +46,7 @@ export async function handleRequest(bot: Bot, threadId: string, owner: string, r
     await appendLog(bot, threadId, { kind: "run", id: messageId, quote });
     const token = `sentinel-payment-${randomUUID()}`;
     const run = await start(purchaseWorkflow, [{ request, task: state.task, owner,
-      threadId, messageId, quote, token }], quote ? { hook: { token } } : {});
+      threadId, messageId, quote, token, purchase }], quote || purchase ? { hook: { token } } : {});
     pending = undefined;
     await thread.setState({ runId: run.runId, messageId }).catch(error => console.error("Could not save queued run", run.runId, error));
   } catch {

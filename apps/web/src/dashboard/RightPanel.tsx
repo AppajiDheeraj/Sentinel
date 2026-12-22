@@ -1,5 +1,6 @@
 "use client";
 
+import { sellers } from "@sentinel/engine/sellers";
 import { useEffect, useRef } from "react";
 import { BadgeCheck, ChevronsRight, ExternalLink, Pencil } from "lucide-react";
 import { AgentAvatar } from "./Avatar";
@@ -75,6 +76,7 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
               <div><dt>Max per payment</dt><dd>{formatUsdc(task.cap)}</dd></div>
               <div><dt>Allowed payments</dt><dd>{task.count}</dd></div>
               <div><dt>Active until</dt><dd>{new Date(task.expiresAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
+              {task.autoPayLimit && <div><dt>Automatic limit</dt><dd>{formatUsdc(task.autoPayLimit)}</dd></div>}
               <div><dt>Mandate ID</dt><dd>{task.mandateId || "Server default"}</dd></div>
             </dl>
           </div>
@@ -82,18 +84,20 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
           <div className="panel-section panel-section-row">
             Verified vendors <span className="tag">{task.vendors.length}</span>
           </div>
-          <div className="panel-group">
-            {task.vendors.map((v) => (
-              <div key={v.wallet} className="vendor-row">
-                <BadgeCheck size={18} className="verified" />
-                <div className="vendor-main">
-                  <div className="vendor-name">{v.name}</div>
-                  <div className="vendor-wallet mono" title={v.wallet}>{shortWallet(v.wallet)}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-
+          <ul className="panel-group vendor-list">
+            {task.vendors.map((v) => {
+              const seller = sellers.find((s) => s.wallet === v.wallet.toLowerCase());
+              return seller ? <SellerAgent key={v.wallet} seller={seller} wallet={v.wallet} /> : (
+                <li key={v.wallet} className="vendor-row">
+                  <span className="vendor-tile"><BadgeCheck size={18} className="verified" /></span>
+                  <div className="vendor-main">
+                    <div className="vendor-name">{v.name}</div>
+                    <div className="vendor-wallet mono" title={v.wallet}>{shortWallet(v.wallet)}</div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
           <a className="btn secondary panel-link" href={detail.slackUrl} target="_blank" rel="noreferrer">
             Open thread in Slack <ExternalLink size={14} />
           </a>
@@ -104,13 +108,12 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
       {mode === "view" && (
         <section className="crew-section" aria-labelledby="crew-heading">
           <h2 id="crew-heading" className="panel-section">Crew</h2>
-          <ul className="crew-list">
+          <ul className="panel-group crew-list">
             {CREW_IDS.map((id) => (
               <li key={id} className="crew-row" data-consulting={busy.includes(id) || undefined}>
-                <span className="crew-avatar"><AgentAvatar id={id} size={32} working={busy.includes(id)} /></span>
+                <span className="crew-avatar"><AgentAvatar id={id} size={26} working={busy.includes(id)} /></span>
                 <div className="crew-main">
-                  <div className="crew-name">{CREW[id].name}</div>
-                  <div className="crew-role">{CREW[id].role}{busy.includes(id) && " · Consulting"}</div>
+                  <div className="crew-name">{CREW[id].name} <span className="crew-role">{busy.includes(id) ? "Consulting" : CREW[id].role}</span></div>
                   <div className="crew-blurb">{CREW[id].blurb}</div>
                 </div>
               </li>
@@ -119,5 +122,25 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
         </section>
       )}
     </aside>
+  );
+}
+
+/** An approved vendor that is also a demo A2A seller agent: its mascot, wallet, and Agent Card. */
+function SellerAgent({ seller, wallet }: { seller: (typeof sellers)[number]; wallet: string }) {
+  return (
+    <li className="vendor-row seller-agent">
+      <span className="vendor-tile"><AgentAvatar id={seller.id} size={28} /></span>
+      <div className="vendor-main">
+        <div className="vendor-name">{seller.name} <BadgeCheck size={14} className="verified" aria-label="Verified" /></div>
+        <div className="vendor-wallet mono" title={wallet}>{shortWallet(wallet)}</div>
+        <div className="seller-meta">
+          <span className="seller-proto">A2A 1.0 · JSON-RPC</span>
+          <a href={`/api/a2a/${seller.id}/.well-known/agent-card.json`} target="_blank" rel="noreferrer"
+            aria-label={`${seller.name} Agent Card (opens in a new tab)`}>
+            Agent Card <ExternalLink size={11} aria-hidden />
+          </a>
+        </div>
+      </div>
+    </li>
   );
 }

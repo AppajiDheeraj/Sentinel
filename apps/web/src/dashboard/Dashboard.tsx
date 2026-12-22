@@ -16,7 +16,7 @@ const SLOW = 10_000;
 
 function isBusy(detail: TaskDetail | undefined, awaiting: boolean) {
   if (!detail) return false;
-  return awaiting || Object.values(detail.runs).some((r) => r.status === "working" || r.status === "approval");
+  return awaiting || Object.values(detail.runs).some((r) => r.status === "working" || r.status === "approval" || r.status === "authorization");
 }
 
 /** A dashboard message is answered once anything from Sentinel lands after it. */

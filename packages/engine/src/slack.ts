@@ -3,10 +3,13 @@ import { createRedisState } from "@chat-adapter/state-redis";
 import { Actions, Button, Card, CardText, Chat, Field, Fields, LinkButton, Section, type CardElement } from "chat";
 import { usdc, type PaymentQuote, type Task } from "./purchases";
 
+import { slackActivity, type Activity } from "./slack-activity";
+import { products, sellers, type Exchange, type Offer } from "./sellers";
+
 export type ThreadState = { task?: Task; runId?: string; messageId?: string };
 export type AgentName = "Planner" | "Scout" | "Negotiator" | "Guardian" | "Verifier";
 export type AgentNote = { agent: AgentName; text: string };
-export type RunStatus = "working" | "plan" | "approval" | "passed" | "rejected" | "outside" | "declined" | "expired" | "unavailable";
+export type RunStatus = "working" | "plan" | "approval" | "passed" | "rejected" | "outside" | "declined" | "expired" | "unavailable" | "authorization";
 // One record per run, keyed by its Slack report message. Slack Home and the web dashboard both read it.
 export type TaskProgress = {
   title: string;
@@ -15,6 +18,8 @@ export type TaskProgress = {
   summary?: string;
   notes?: AgentNote[];
   quote?: PaymentQuote;
+  offer?: Offer;
+  conversation?: Exchange[];
   updatedAt?: number;
 };
 
@@ -44,7 +49,8 @@ export function taskCard(task: Task, owner: string) {
       CardText(slackText(task.description)),
       taskLimits(task, "Active until", `<!date^${expires}^{date_short_pretty} at {time}|${fallback}>`),
       CardText(`*Approved vendors*\n${slackText(task.vendors.map(v => v.name).join(", ")).slice(0, 2000)}`),
-      CardText("Tag Sentinel in this thread to request a purchasing plan or review a vendor quote."),
+      CardText(task.autoPayLimit ? `Automatic simulation limit: ${usdc(task.autoPayLimit)}.` : "Owner approval is required for eligible offers."),
+      CardText("Use this thread to check purchase status."),
       Actions([
         Button({ id: "sentinel_task_details", label: "View approved vendors", visibleTo: [owner] }),
         Button({ id: "sentinel_edit_task", label: "Edit task", visibleTo: [owner] }),
@@ -86,6 +92,32 @@ export async function editSlackReport(threadId: string, messageId: string, card:
   await createSlackAdapter().editMessage(threadId, messageId, card);
 }
 
+export async function syncSlackActivity(threadId: string, reportId: string, activity: Activity) {
+  const slack = createSlackAdapter();
+  const { channel, threadTs } = slack.decodeThreadId(threadId);
+  if (!threadTs || channel.startsWith("D")) return;
+  const payload = slackActivity(activity, process.env.SENTINEL_PUBLIC_URL);
+  if (!payload) return;
+
+  const state = redisState(process.env.REDIS_URL);
+  const key = `sentinel:slack-activity:${threadId}:${reportId}`;
+  await state.connect();
+  try {
+    const previous = await state.get<{ ts: string; text: string }>(key);
+    if (previous?.text === payload.text) return;
+    const options = { channel, ...payload, mrkdwn: false, unfurl_links: false, unfurl_media: false };
+    if (previous) {
+      await slack.webClient.chat.update({ ...options, ts: previous.ts });
+      await state.set(key, { ...previous, text: payload.text }, 30 * 24 * 60 * 60 * 1000);
+      return;
+    }
+    const reply = await slack.webClient.chat.postMessage({ ...options, thread_ts: threadTs });
+    if (reply.ts) await state.set(key, { ts: reply.ts, text: payload.text }, 30 * 24 * 60 * 60 * 1000);
+  } finally {
+    await state.disconnect();
+  }
+}
+
 export function slackThreadLink(threadId: string, messageId?: string) {
   const [, channel, root] = threadId.split(":");
   const url = `https://app.slack.com/archives/${channel}/p${(messageId || root).replace(".", "")}`;
@@ -93,7 +125,7 @@ export function slackThreadLink(threadId: string, messageId?: string) {
 }
 
 export async function requestSlackApproval(
-  owner: string, token: string, task: Task, quote: PaymentQuote, reason: string, taskUrl: string,
+  owner: string, token: string, task: Task, quote: PaymentQuote, reason: string, taskUrl: string, offer?: Offer,
 ) {
   const slack = createSlackAdapter();
   const threadId = await slack.openDM(owner);
@@ -101,7 +133,7 @@ export async function requestSlackApproval(
   const message = await slack.postMessage(threadId, Card({
     title: `Approve ${usdc(quote.amount)}?`,
     children: [
-      CardText(slackText(task.description)),
+      CardText(slackText(offer ? `${offer.quantity} × ${products[offer.product]} from ${sellers.find(seller => seller.id === offer.sellerId)?.name}. Delivery estimate: ${offer.deliveryHours} hours. Offer expires ${new Date(offer.expiresAt).toISOString()}.` : task.description)),
       Fields([
         Field({ label: "Vendor", value: slackText(vendor?.name ?? "Unlisted wallet") }),
         Field({ label: "Quote amount", value: usdc(quote.amount) }),

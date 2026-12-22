@@ -10,6 +10,6 @@
     "dev": "npm run dev --workspace @sentinel/web",
     "build": "npm run build --workspace @sentinel/web",
     "start": "npm run start --workspace @sentinel/web",
-    "test": "node --test packages/engine/test/*.test.ts"
+    "test": "node --test packages/engine/test/*.test.ts apps/web/test/*.test.mjs"
   }
 }

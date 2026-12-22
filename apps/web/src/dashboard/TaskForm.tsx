@@ -2,16 +2,18 @@
 
 import { Loader, Plus, X } from "lucide-react";
 import { useId, useState } from "react";
+import { sellers } from "@sentinel/engine/sellers";
 import { ApiError, usdcInput, type TaskDetail, type TaskInput } from "./api";
 
 type Vendor = { name: string; wallet: string };
 type Values = Required<Omit<TaskInput, "vendors">> & { vendors: Vendor[] };
 
 function initial(task?: TaskDetail["task"]): Values {
-  if (!task) return { description: "", budget: "10", cap: "10", count: "1", hours: "24", mandateId: "", vendors: [{ name: "", wallet: "" }] };
+  if (!task) return { description: "", budget: "10", cap: "10", count: "1", hours: "24", mandateId: "", autoPayLimit: "", vendors: [{ name: "", wallet: "" }] };
   return {
     description: task.description, budget: usdcInput(task.budget), cap: usdcInput(task.cap), count: String(task.count),
-    hours: "", mandateId: task.mandateId ?? "", vendors: task.vendors.map((v) => ({ ...v })),
+    hours: "", mandateId: task.mandateId ?? "", autoPayLimit: task.autoPayLimit ? usdcInput(task.autoPayLimit) : "",
+    vendors: task.vendors.map((v) => ({ ...v })),
   };
 }
 
@@ -27,6 +29,15 @@ export function TaskForm({ task, onSubmit, onCancel }: { task?: TaskDetail["task
   const set = (key: keyof Omit<Values, "vendors">) => (e: React.ChangeEvent<HTMLInputElement>) => setValues((v) => ({ ...v, [key]: e.target.value }));
   const setVendor = (i: number, key: keyof Vendor, value: string) =>
     setValues((v) => ({ ...v, vendors: v.vendors.map((vendor, j) => (j === i ? { ...vendor, [key]: value } : vendor)) }));
+  const addSeller = ({ name, wallet }: Vendor) => setValues((v) => {
+    if (v.vendors.some((vendor) => vendor.wallet.trim().toLowerCase() === wallet.toLowerCase())) return v;
+    const empty = v.vendors.findIndex((vendor) => !vendor.name.trim() && !vendor.wallet.trim());
+    if (empty < 0 && v.vendors.length >= 20) return v;
+    const vendors = empty < 0
+      ? [...v.vendors, { name, wallet }]
+      : v.vendors.map((vendor, index) => index === empty ? { name, wallet } : vendor);
+    return { ...v, vendors };
+  });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,14 +65,14 @@ export function TaskForm({ task, onSubmit, onCancel }: { task?: TaskDetail["task
   const field = (key: keyof Omit<Values, "vendors">, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => (
     <label className="field">
       <span className="field-label">{label}</span>
-      <input value={values[key]} onChange={set(key)} aria-invalid={!!errors[key] || undefined} aria-describedby={errors[key] ? `${uid}-${key}` : undefined} {...props} />
-      {errors[key] ? <span className="field-error" id={`${uid}-${key}`}>{errors[key]}</span> : hint && <span className="field-hint">{hint}</span>}
+      <input value={values[key]} onChange={set(key)} aria-invalid={!!errors[key] || undefined} aria-describedby={errors[key] || hint ? `${uid}-${key}` : undefined} {...props} />
+      {errors[key] ? <span className="field-error" id={`${uid}-${key}`}>{errors[key]}</span> : hint && <span className="field-hint" id={`${uid}-${key}`}>{hint}</span>}
     </label>
   );
 
   return (
     <form className="task-form" onSubmit={submit} noValidate>
-      {field("description", "Task", { maxLength: 150, placeholder: "Buy notebooks for the team", required: true, autoFocus: !editing })}
+      {field("description", "Task", { maxLength: 150, placeholder: "Buy 10 wireless mice", required: true, autoFocus: !editing })}
       <div className="field-row">
         {field("budget", "Total budget (USDC)", { inputMode: "decimal", required: true })}
         {field("cap", "Max per payment", { inputMode: "decimal", required: true })}
@@ -70,10 +81,21 @@ export function TaskForm({ task, onSubmit, onCancel }: { task?: TaskDetail["task
         {field("count", "Allowed payments", { inputMode: "numeric", required: true })}
         {field("hours", editing ? "Reset duration (hours)" : "Active for (hours)", { inputMode: "numeric", required: !editing, placeholder: editing ? "Keep" : undefined })}
       </div>
+      {field("autoPayLimit", "Automatic simulation limit (USDC)", { inputMode: "decimal", placeholder: "Optional" }, "Quotes up to this amount can be simulated automatically. Leave blank to review every quote.")}
       {field("mandateId", "Testnet mandate ID", { inputMode: "numeric", placeholder: "Optional" }, "Uses the server default when blank. The contract enforces the on-chain mandate either way.")}
 
       <fieldset className="vendor-fields">
         <legend className="field-label">Verified vendors</legend>
+        <div className="seller-picker" role="group" aria-label="Demo electronics sellers">
+          {sellers.map((seller) => {
+            const added = values.vendors.some((vendor) => vendor.wallet.trim().toLowerCase() === seller.wallet.toLowerCase());
+            const full = values.vendors.length >= 20 && values.vendors.every((vendor) => vendor.name.trim() || vendor.wallet.trim());
+            return <button key={seller.id} type="button" className="btn secondary sm" disabled={added || full || saving}
+              onClick={() => addSeller(seller)} aria-label={added ? `${seller.name} added` : `Add ${seller.name}`}>
+              {!added && <Plus size={13} />} {seller.name}
+            </button>;
+          })}
+        </div>
         {errors.vendors && <span className="field-error">{errors.vendors}</span>}
         {values.vendors.map((vendor, i) => (
           <div key={i} className="vendor-edit">
@@ -105,7 +127,7 @@ export function TaskForm({ task, onSubmit, onCancel }: { task?: TaskDetail["task
         </button>
         {onCancel && <button className="btn ghost" type="button" onClick={onCancel}>Cancel</button>}
       </div>
-      <p className="form-note">{editing ? "Saving updates the Slack task card too." : "Sentinel posts the task in your Slack channel and opens its thread here."}</p>
+      <p className="form-note">{editing ? "Saving updates the Slack task card too." : "Sentinel posts the task in Slack and starts negotiation with approved seller agents."}</p>
     </form>
   );
 }

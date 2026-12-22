@@ -45,7 +45,7 @@ export function Composer({ placeholder, onSend, disabled }: { placeholder: strin
         </button>
       </div>
       <div className="composer-hint">
-        Try <code>Plan this purchase</code> or <code>quote 0x… 10</code>. Sentinel proposes; your mandate contract decides.
+        Ask for <code>status</code> to see the latest purchase update.
       </div>
     </div>
   );
