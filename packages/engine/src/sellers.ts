@@ -1,8 +1,13 @@
+// Four fixed demo vendors. The design allows many; these are provided automatically and cannot be edited.
 export const sellers = [
-  { id: "pixel-supply", name: "Pixel Supply", wallet: "0x1111111111111111111111111111111111111111" },
-  { id: "circuit-depot", name: "Circuit Depot", wallet: "0x2222222222222222222222222222222222222222" },
-  { id: "flash-electronics", name: "Flash Electronics", wallet: "0x3333333333333333333333333333333333333333" },
+  { id: "vendor-1", name: "Vendor 1", walletLabel: "Wallet 1", wallet: "0x1111111111111111111111111111111111111111" },
+  { id: "vendor-2", name: "Vendor 2", walletLabel: "Wallet 2", wallet: "0x2222222222222222222222222222222222222222" },
+  { id: "vendor-3", name: "Vendor 3", walletLabel: "Wallet 3", wallet: "0x3333333333333333333333333333333333333333" },
+  { id: "vendor-4", name: "Vendor 4", walletLabel: "Wallet 4", wallet: "0x5555555555555555555555555555555555555555" },
 ] as const;
+
+/** Every task uses all four vendors. Trust tiers decide which of them can receive an order. */
+export const taskVendors = () => sellers.map(({ name, wallet }) => ({ name, wallet: wallet as `0x${string}` }));
 
 export const products = {
   "wireless-mouse": "Wireless mouse",

@@ -1,7 +1,10 @@
 import type { TaskInput } from "../server/task-input";
 import type { TaskDetail, TaskSummary } from "../server/tasks";
 
-export type { TaskDetail, TaskInput, TaskSummary };
+import type { Receipt, Review, VendorRecord } from "../server/trust";
+
+export type ReceiptAction = "mint" | "demote" | Review;
+export type { Receipt, Review, TaskDetail, TaskInput, TaskSummary, VendorRecord };
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly errors?: Record<string, string>) {
@@ -30,6 +33,12 @@ export const api = {
   update: (id: string, input: TaskInput) => call<{ task: TaskDetail["task"] }>(task(id), { method: "PATCH", body: input }),
   send: (id: string, text: string) => call<unknown>(`${task(id)}/messages`, { method: "POST", body: { text } }),
   decide: (id: string, runId: string, approve: boolean) => call<unknown>(`${task(id)}/decision`, { method: "POST", body: { runId, approve } }),
+  vendors: () => call<{ vendors: VendorRecord[] }>("/api/vendors"),
+  demote: (id: string, ref?: string) => call<{ vendors: VendorRecord[] }>("/api/vendors", { method: "POST", body: { id, ref } }),
+  receipts: () => call<{ receipts: Receipt[] }>("/api/receipts"),
+  receiptAction: (id: string, change: ReceiptAction) => call<{ receipts: Receipt[] }>("/api/receipts", {
+    method: "POST", body: typeof change === "string" ? { id, action: change } : { id, action: "review", ...change },
+  }),
   signIn: (password: string) => call<unknown>("/api/session", { method: "POST", body: { password } }),
   signOut: () => call<unknown>("/api/session", { method: "DELETE" }),
 };

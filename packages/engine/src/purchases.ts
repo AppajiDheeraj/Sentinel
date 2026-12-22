@@ -9,6 +9,9 @@ export type Task = {
   vendors: { name: string; wallet: `0x${string}` }[];
   mandateId?: string;
   autoPayLimit?: string;
+  trustedOnly?: boolean;
+  tier2Budget?: string;
+  tier1Budget?: string;
 };
 
 export function dollars(raw: string | undefined) {
@@ -50,21 +53,6 @@ export function parseTaskDetails(values: Record<string, string>) {
 
 export type TaskDetails = NonNullable<ReturnType<typeof parseTaskDetails>["details"]>;
 
-export function addVendor(vendors: Task["vendors"], values: Record<string, string>) {
-  const name = values.vendorName?.trim();
-  const wallet = values.vendorWallet?.trim();
-  const errors: Record<string, string> = {};
-  if (!name || /[\r\n]/.test(name) || name.length > 80) errors.vendorName = "Enter a vendor name up to 80 characters.";
-  if (!wallet || !isAddress(wallet) || /^0x0{40}$/i.test(wallet)) {
-    errors.vendorWallet = "Enter the vendor’s full Ethereum wallet address.";
-  } else if (vendors.some(vendor => vendor.wallet.toLowerCase() === wallet.toLowerCase())) {
-    errors.vendorWallet = "This wallet is already on the list.";
-  }
-  if (vendors.length >= 20) errors.vendorWallet = "Each task supports up to 20 vendors.";
-  if (Object.keys(errors).length || !name || !wallet || !isAddress(wallet)) return { errors };
-  return { vendors: [...vendors, { name, wallet }] };
-}
-
 export type PaymentQuote = { payee: `0x${string}`; amount: string };
 
 export function parsePaymentQuote(request: string): PaymentQuote | undefined {
@@ -77,7 +65,7 @@ export function parsePaymentQuote(request: string): PaymentQuote | undefined {
 export function threadRefusal(task: Task, quote: PaymentQuote, now: number) {
   if (now >= task.expiresAt) return "The thread has expired.";
   if (!task.vendors.some(vendor => vendor.wallet.toLowerCase() === quote.payee.toLowerCase())) {
-    return "The requested wallet is outside this thread's approved vendor list.";
+    return "The requested wallet is outside this thread's vendor list.";
   }
   if (BigInt(quote.amount) > BigInt(task.cap) || BigInt(quote.amount) > BigInt(task.budget)) {
     return "The amount exceeds this thread's spending limits.";

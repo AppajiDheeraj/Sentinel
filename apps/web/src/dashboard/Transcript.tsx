@@ -1,16 +1,26 @@
 "use client";
 
-import { ArrowRightLeft, Check, ChevronDown, CircleSlash, Clock, Loader, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronDown, CircleSlash, Clock, Loader, ShieldCheck, ShieldX, TrendingDown, TriangleAlert } from "lucide-react";
 import { useState } from "react";
+import { TIERS } from "@sentinel/engine/trust";
 import { products, sellers, type Exchange } from "@sentinel/engine/sellers";
 import type { AgentNote, TaskProgress } from "@sentinel/engine/slack";
 import { AgentAvatar, FaceStack } from "./Avatar";
-import { formatUsdc, shortWallet, type TaskDetail } from "./api";
+import { formatUsdc, shortWallet, type Receipt, type ReceiptAction, type TaskDetail, type VendorRecord } from "./api";
+import { ReceiptCard } from "./ReceiptCard";
 import { agentId, CREW, participant, type MascotId } from "./crew";
 import { Inline } from "./inline";
 
 type Entry = TaskDetail["log"][number];
-type Props = { detail: TaskDetail; awaiting: boolean; deciding: string | null; onDecide: (runId: string, approve: boolean) => void };
+/** What the chat needs to show an order's NFT, review and demote controls. */
+export type Orders = {
+  receipts: Receipt[];
+  vendors: VendorRecord[];
+  busy: string | null;
+  onReceipt: (id: string, change: ReceiptAction) => void;
+  onDemote: (sellerId: string, runId: string) => void;
+};
+type Props = { detail: TaskDetail; awaiting: boolean; deciding: string | null; onDecide: (runId: string, approve: boolean) => void; orders: Orders };
 
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (t: number) => {
@@ -18,7 +28,7 @@ const fmtDay = (t: number) => {
   return d.toDateString() === new Date().toDateString() ? "Today" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 };
 
-export function Transcript({ detail, awaiting, deciding, onDecide }: Props) {
+export function Transcript({ detail, awaiting, deciding, onDecide, orders }: Props) {
   const { log } = detail;
   return (
     <div className="transcript" aria-live="polite">
@@ -26,7 +36,7 @@ export function Transcript({ detail, awaiting, deciding, onDecide }: Props) {
       {log.map((entry, i) => {
         const next = log[i + 1];
         const lastOfRun = !(next && (next.kind === "bot" || next.kind === "run")) && !(awaiting && !next);
-        return <Row key={entry.id} entry={entry} detail={detail} showAvatar={lastOfRun} deciding={deciding} onDecide={onDecide} />;
+        return <Row key={entry.id} entry={entry} detail={detail} showAvatar={lastOfRun} deciding={deciding} onDecide={onDecide} orders={orders} />;
       })}
       {awaiting && <Typing />}
     </div>
@@ -44,7 +54,7 @@ function Typing() {
   );
 }
 
-function Row({ entry, detail, showAvatar, deciding, onDecide }: { entry: Entry; detail: TaskDetail; showAvatar: boolean } & Pick<Props, "deciding" | "onDecide">) {
+function Row({ entry, detail, showAvatar, deciding, onDecide, orders }: { entry: Entry; detail: TaskDetail; showAvatar: boolean } & Pick<Props, "deciding" | "onDecide" | "orders">) {
   switch (entry.kind) {
     case "user":
       return (
@@ -68,7 +78,7 @@ function Row({ entry, detail, showAvatar, deciding, onDecide }: { entry: Entry; 
       const run = detail.runs[entry.id];
       if (!run || run.status === "working") return <Working quote={!!entry.quote} />;
       if (!run.quote) return <PlanReply run={run} showAvatar={showAvatar} />;
-      return <PaymentCard run={run} detail={detail} runId={entry.id} deciding={deciding === entry.id} onDecide={onDecide} />;
+      return <PaymentCard run={run} detail={detail} runId={entry.id} deciding={deciding === entry.id} onDecide={onDecide} orders={orders} />;
     }
   }
 }
@@ -116,7 +126,7 @@ const PILL: Record<string, { tone: string; label: string; icon: React.ReactNode 
   unavailable: { tone: "warn", label: "Unavailable", icon: <TriangleAlert size={13} /> },
 };
 
-function PaymentCard({ run, detail, runId, deciding, onDecide }: { run: TaskProgress; detail: TaskDetail; runId: string; deciding: boolean; onDecide: Props["onDecide"] }) {
+function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: TaskProgress; detail: TaskDetail; runId: string; deciding: boolean; onDecide: Props["onDecide"]; orders: Orders }) {
   const [open, setOpen] = useState(true);
   const quote = run.quote!;
   const { task } = detail;
@@ -172,8 +182,33 @@ function PaymentCard({ run, detail, runId, deciding, onDecide }: { run: TaskProg
             )}
           </div>
         </div>
+        <OrderOutcome run={run} runId={runId} orders={orders} />
         <Activity run={run} />
       </div>
+    </div>
+  );
+}
+
+/** An approved order shows its NFT and review; an order that ends without one offers a demotion. */
+function OrderOutcome({ run, runId, orders }: { run: TaskProgress; runId: string; orders: Orders }) {
+  const receipt = orders.receipts.find((r) => r.id === runId);
+  const sellerId = receipt?.sellerId ?? run.offer?.sellerId;
+  const vendor = orders.vendors.find((v) => v.id === sellerId);
+  if (receipt) {
+    return <ReceiptCard receipt={receipt} tier={vendor?.tier} busy={orders.busy === runId} onAction={(change) => orders.onReceipt(runId, change)} />;
+  }
+  // Still open, or an order that went through: nothing to judge yet.
+  if (!vendor || run.status === "approval" || run.status === "authorization" || run.status === "passed") return null;
+  const name = sellers.find((s) => s.id === vendor.id)?.name;
+  const done = vendor.history.some((event) => event.ref === runId);
+  return (
+    <div className="card no-nft">
+      <span className="tile-text">No NFT for this order.</span>
+      <span className={`status-pill ${TIERS[vendor.tier].tone}`}>{TIERS[vendor.tier].label}</span>
+      {done ? <span className="tile-text muted">You demoted {name}.</span>
+        : <button className="btn secondary sm" disabled={orders.busy === runId || vendor.tier === 0} onClick={() => orders.onDemote(vendor.id, runId)}>
+            <TrendingDown size={13} /> Demote {name}
+          </button>}
     </div>
   );
 }

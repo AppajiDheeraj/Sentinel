@@ -5,8 +5,8 @@ import { existsSync } from "node:fs";
 import { agentCard, agentIds, cardPath, iconPath, message, messageData, respondToA2A } from "../src/server/a2a.ts";
 import { sellers } from "@sentinel/engine/sellers";
 
-test("all nine Agent Cards advertise a callable A2A 1.0 JSON-RPC interface", async () => {
-  assert.equal(new Set(agentIds).size, 9);
+test("all ten Agent Cards advertise a callable A2A 1.0 JSON-RPC interface", async () => {
+  assert.equal(new Set(agentIds).size, 10);
   const factory = new ClientFactory();
   for (const id of agentIds) {
     const card = agentCard(id, "http://localhost");
@@ -19,7 +19,7 @@ test("all nine Agent Cards advertise a callable A2A 1.0 JSON-RPC interface", asy
   }
 });
 
-test("the three seller Agent Cards publish distinct mascot icons", () => {
+test("the four seller Agent Cards publish distinct mascot icons", () => {
   const origin = "https://sentinel.example";
   const icons = sellers.map(seller => {
     const { iconUrl } = agentCard(seller.id, origin);
@@ -67,7 +67,7 @@ test("the official client and seller SDK exchange structured demo quotes over HT
     assert.equal(opening.kind, "offer");
     const counter = await send({ kind: "counter", ...request, offer: opening.offer,
       amount: (BigInt(opening.offer.amount) * 85n / 100n).toString() });
-    assert.equal(counter.offer.amount, ["76000000", "86000000", "60000000"][index]);
+    assert.equal(counter.offer.amount, ["76000000", "86000000", "60000000", "82000000"][index]);
     assert.equal(counter.offer.quantity, 10);
     assert.equal(counter.offer.asset, "USDC");
     assert.equal(counter.offer.payee, index === 2 ? "0x4444444444444444444444444444444444444444" : seller.wallet);

@@ -48,13 +48,13 @@ export function taskCard(task: Task, owner: string) {
     children: [
       CardText(slackText(task.description)),
       taskLimits(task, "Active until", `<!date^${expires}^{date_short_pretty} at {time}|${fallback}>`),
-      CardText(`*Approved vendors*\n${slackText(task.vendors.map(v => v.name).join(", ")).slice(0, 2000)}`),
+      CardText(task.trustedOnly
+        ? `*Buying from Tier 2 vendors only*\nTier 2 budget: ${usdc(task.tier2Budget ?? task.budget)}`
+        : `*Buying from Tier 2 and Tier 1 vendors*\nTier 2 budget: ${usdc(task.tier2Budget ?? task.budget)} · Tier 1 budget: ${usdc(task.tier1Budget ?? task.budget)}`),
       CardText(task.autoPayLimit ? `Automatic simulation limit: ${usdc(task.autoPayLimit)}.` : "Owner approval is required for eligible offers."),
       CardText("Use this thread to check purchase status."),
       Actions([
-        Button({ id: "sentinel_task_details", label: "View approved vendors", visibleTo: [owner] }),
         Button({ id: "sentinel_edit_task", label: "Edit task", visibleTo: [owner] }),
-        Button({ id: "sentinel_manage_vendors", label: "Manage vendors", visibleTo: [owner] }),
         Button({ id: "sentinel_delete_task", label: "Delete task", style: "danger", visibleTo: [owner] }),
       ]),
     ],
@@ -182,3 +182,13 @@ export function createSentinelSlack() {
 }
 
 export { Button, Card, CardText, Checkboxes, Image, Modal, SelectOption, TextInput } from "chat";
+
+export async function withStore<T>(use: (store: ReturnType<typeof createRedisState>) => Promise<T>) {
+  const state = redisState(process.env.REDIS_URL);
+  await state.connect();
+  try {
+    return await use(state);
+  } finally {
+    await state.disconnect();
+  }
+}

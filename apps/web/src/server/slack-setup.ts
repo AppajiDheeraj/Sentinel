@@ -1,64 +1,24 @@
 import type { View as SlackView } from "@slack/types";
-import { approvedSellers, sellers } from "@sentinel/engine/sellers";
+import { taskVendors } from "@sentinel/engine/sellers";
 import { randomUUID } from "node:crypto";
-import { addVendor, parseTaskDetails, usdc, usdcDecimal, type Task, type TaskDetails } from "@sentinel/engine/purchases";
+import { usdc, usdcDecimal, type Task } from "@sentinel/engine/purchases";
 import {
   CardText, Checkboxes, Modal, SelectOption, slackText, slackThreadLink, taskLimits, TextInput,
 } from "@sentinel/engine/slack";
-import { InputError, parseDetails, parseVendors, patchTaskDetails } from "./task-input";
-import { deleteTask, publishTask, readTask, taskIds, updateTask, type Bot } from "./tasks";
+import { InputError, parseDetails, patchTaskDetails, type TaskInput } from "./task-input";
+import { assertBuyable, deleteTask, publishTask, readTask, taskIds, updateTask, type Bot } from "./tasks";
 
-type Draft = { details: TaskDetails & Pick<Task, "autoPayLimit">; vendors: Task["vendors"] };
+type Draft = ReturnType<typeof parseDetails>;
 const draftTtl = 30 * 60 * 1000;
 
+const alsoTier1 = (task?: Pick<Task, "trustedOnly">) => Checkboxes({
+  id: "tier1", label: "Vendor trust", optional: true,
+  options: [SelectOption({ label: "Also buy from Tier 1 vendors", value: "yes" })],
+  ...(task?.trustedOnly ? {} : { initialOptions: ["yes"] }),
+});
 
-function vendorBlocks(draft: Draft, initial: Record<string, string> = {}, error?: string): SlackView["blocks"] {
-  const index = draft.vendors.length;
-  const metrics = [
-    ["Total budget", usdc(draft.details.budget)],
-    ["Maximum per payment", usdc(draft.details.cap)],
-    ["Allowed payments", String(draft.details.count)],
-    ["Duration", `${draft.details.hours} hours`],
-  ];
-  const fields = [
-    { id: "vendorName", label: "Vendor name", maxLength: 80 },
-    { id: "vendorWallet", label: "Receiving wallet", maxLength: 42 },
-  ];
-  return [
-    { type: "section", fields: metrics.map(([label, value]) => ({ type: "mrkdwn", text: `*${label}*\n${value}` })) },
-    ...(draft.vendors.length ? [{
-      type: "section" as const,
-      text: { type: "plain_text" as const, text: `Added: ${draft.vendors.map(v => v.name).join(", ")}` },
-    }] : []),
-    ...(index < 20 ? fields.map(field => ({
-      type: "input" as const, block_id: `${field.id}_${index}`, optional: true,
-      label: { type: "plain_text" as const, text: field.label },
-      element: {
-        type: "plain_text_input" as const, action_id: `${field.id}_${index}`, max_length: field.maxLength,
-        ...(initial[field.id] ? { initial_value: initial[field.id] } : {}),
-      },
-    })) : []),
-    ...(error ? [{ type: "context" as const, elements: [{ type: "plain_text" as const, text: error }] }] : []),
-    ...(index < 20 ? [{
-      type: "actions" as const,
-      elements: [{ type: "button" as const, action_id: "sentinel_add_vendor", value: String(index),
-        text: { type: "plain_text" as const, text: "Add vendor" } }],
-    }] : []),
-  ];
-}
-
-// Chat SDK encodes modal submissions and verifies requests. The vendor view also needs a native Slack actions block.
-export async function withVendorButton(response: Response, bot: Bot) {
-  if (!response.headers.get("content-type")?.includes("application/json")) return response;
-  const payload = await response.clone().json().catch(() => undefined);
-  if (payload?.response_action !== "push" || payload.view?.callback_id !== "sentinel_vendor") return response;
-
-  const metadata = JSON.parse(payload.view.private_metadata);
-  const owner = process.env.SLACK_OWNER_USER_ID;
-  const draft = await bot.getState().get<Draft>(`sentinel:draft:${owner}:${metadata.m}`);
-  if (!draft) return Response.json({ response_action: "clear" });
-  return Response.json({ ...payload, view: { ...payload.view, blocks: vendorBlocks(draft) } });
-}
+const formInput = (event: { values: Record<string, string>; multiValues?: Record<string, string[]> }): TaskInput =>
+  ({ ...event.values, trustedOnly: !event.multiValues?.tier1?.includes("yes") });
 
 function reviewModal(key: string, draft: Draft) {
   return Modal({
@@ -67,11 +27,12 @@ function reviewModal(key: string, draft: Draft) {
     title: "Review purchasing task",
     submitLabel: "Create task",
     children: [
-      CardText(slackText(draft.details.description)),
-      taskLimits(draft.details, "Duration", `${draft.details.hours} hours`),
-      ...draft.vendors.map(vendor => CardText(`*${slackText(vendor.name)}*\n\`${vendor.wallet}\``)),
-      ...(draft.details.autoPayLimit ? [CardText(`Automatic simulation limit: ${usdc(draft.details.autoPayLimit)}.`)] : []),
-      ...(approvedSellers(draft.vendors).length ? [CardText("Creating the task starts negotiation with the selected seller agents.")] : []),
+      CardText(slackText(draft.description)),
+      taskLimits(draft, "Ends", new Date(draft.expiresAt).toISOString().slice(0, 16).replace("T", " ") + " UTC"),
+      CardText(draft.trustedOnly ? `Tier 2 vendors only. Tier 2 budget: ${usdc(draft.tier2Budget)}.`
+        : `Tier 2 budget: ${usdc(draft.tier2Budget)}. Tier 1 budget: ${usdc(draft.tier1Budget)}.`),
+      ...(draft.autoPayLimit ? [CardText(`Automatic simulation limit: ${usdc(draft.autoPayLimit)}.`)] : []),
+      CardText("Creating the task starts negotiation with eligible vendors."),
     ],
   });
 }
@@ -143,112 +104,38 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
       children: [
         CardText(`Tasks are posted in ${slackText(channelInfo?.name ?? channel)}.`),
         TextInput({ id: "description", label: "Task description", maxLength: 150, placeholder: "Buy 10 wireless mice" }),
-        TextInput({ id: "budget", label: "Total budget (USDC)", initialValue: "10" }),
-        TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: "10" }),
+        alsoTier1(),
+        TextInput({ id: "tier2Budget", label: "Tier 2 budget (USDC)", initialValue: "100" }),
+        TextInput({ id: "tier1Budget", label: "Tier 1 budget (USDC), only if Tier 1 is allowed", initialValue: "80", optional: true }),
+        TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: "100" }),
         TextInput({ id: "count", label: "Number of allowed payments", initialValue: "1" }),
         TextInput({ id: "hours", label: "Active duration (hours)", initialValue: "24" }),
         TextInput({ id: "autoPayLimit", label: "Automatic simulation limit (USDC)", optional: true }),
         TextInput({ id: "mandateId", label: "Testnet mandate ID", optional: true }),
-        Checkboxes({ id: "sellers", label: "Demo electronics sellers", optional: true,
-          options: sellers.map(seller => SelectOption({ label: seller.name, value: seller.id })) }),
-
       ],
     }));
   });
 
   bot.onModalSubmit("sentinel_task", async (event) => {
     if (event.user.userId !== owner) return { action: "close" };
-    const parsed = parseTaskDetails(event.values);
-    if (!parsed.details) return { action: "errors", errors: parsed.errors };
-    const id = randomUUID();
-    let autoPayLimit: string | undefined;
+    let draft: Draft;
     try {
-      ({ autoPayLimit } = parseDetails(event.values));
+      draft = parseDetails(formInput(event));
+      await assertBuyable(bot, { ...draft, vendors: taskVendors() });
     } catch (error) {
       if (error instanceof InputError) return { action: "errors", errors: error.errors };
       throw error;
     }
-    const selected = event.multiValues?.sellers ?? [];
-    const draft: Draft = { details: { ...parsed.details, autoPayLimit }, vendors: sellers
-      .filter(seller => selected.includes(seller.id)).map(({ name, wallet }) => ({ name, wallet })) };
+    const id = randomUUID();
     await store.set(draftKey(id)!, draft, draftTtl);
-    if (draft.vendors.length) return { action: "push", modal: reviewModal(id, draft) };
-    return { action: "push", modal: Modal({
-      callbackId: "sentinel_vendor", privateMetadata: id, title: "Approved vendors", submitLabel: "Next",
-    }) };
-  });
-
-  bot.onAction("sentinel_add_vendor", async (event) => {
-    if (event.user.userId !== owner) return;
-    const view = (event.raw as { view?: {
-      id: string; hash?: string; callback_id: string; private_metadata: string;
-    } }).view;
-    if (!view?.id || view.callback_id !== "sentinel_vendor" || !view.private_metadata) return;
-
-    const key = draftKey(JSON.parse(view.private_metadata).m);
-    if (!key) return;
-    const lock = await store.acquireLock(`${key}:vendors`, 8_000);
-    if (!lock) return;
-    try {
-      const draft = await store.get<Draft>(key);
-      if (!draft || event.value !== String(draft.vendors.length)) return;
-      const index = draft.vendors.length;
-      const input = { vendorName: event.values?.[`vendorName_${index}`] ?? "",
-        vendorWallet: event.values?.[`vendorWallet_${index}`] ?? "" };
-      const result = addVendor(draft.vendors, input);
-      const next = result.vendors ? { ...draft, vendors: result.vendors } : draft;
-      const blocks = result.vendors ? vendorBlocks(next)
-        : vendorBlocks(draft, input, Object.values(result.errors ?? {}).join(" "));
-      if (result.vendors) await store.set(key, next, draftTtl);
-      try {
-        await slack.webClient.views.update({
-          view_id: view.id, hash: view.hash,
-          view: { type: "modal", callback_id: view.callback_id, private_metadata: view.private_metadata,
-            title: { type: "plain_text", text: "Approved vendors" }, submit: { type: "plain_text", text: "Next" },
-            close: { type: "plain_text", text: "Cancel" }, blocks },
-        });
-      } catch (error) {
-        if (result.vendors) await store.set(key, draft, draftTtl);
-        throw error;
-      }
-    } finally {
-      await store.releaseLock(lock);
-    }
-  });
-
-  bot.onModalSubmit("sentinel_vendor", async (event) => {
-    if (event.user.userId !== owner) return { action: "clear" };
-    const id = event.privateMetadata;
-    const key = draftKey(id);
-    if (!id || !key) return { action: "clear" };
-    const lock = await store.acquireLock(`${key}:vendors`, 8_000);
-    if (!lock) return { action: "errors", errors: { details: "Wait for the vendor to finish saving, then try again." } };
-    try {
-      const draft = await store.get<Draft>(key);
-      if (!draft) return { action: "clear" };
-      const index = draft.vendors.length;
-      const vendorName = event.values[`vendorName_${index}`]?.trim();
-      const vendorWallet = event.values[`vendorWallet_${index}`]?.trim();
-      if (!vendorName && !vendorWallet && draft.vendors.length) {
-        return { action: "update", modal: reviewModal(id, draft) };
-      }
-      const result = addVendor(draft.vendors, { vendorName: vendorName ?? "", vendorWallet: vendorWallet ?? "" });
-      if (!result.vendors) return { action: "errors", errors: Object.fromEntries(
-        Object.entries(result.errors).map(([field, error]) => [`${field}_${index}`, error]),
-      ) };
-      const next = { ...draft, vendors: result.vendors };
-      await store.set(key, next, draftTtl);
-      return { action: "update", modal: reviewModal(id, next) };
-    } finally {
-      await store.releaseLock(lock);
-    }
+    return { action: "push", modal: reviewModal(id, draft) };
   });
 
   bot.onModalSubmit("sentinel_create_task", async (event) => {
     if (event.user.userId !== owner) return { action: "clear" };
     const key = draftKey(event.privateMetadata);
     const draft = key ? await store.get<Draft>(key) : undefined;
-    if (!key || !draft?.vendors.length) {
+    if (!key || !draft) {
       return { action: "update", modal: Modal({ callbackId: "sentinel_expired", title: "Draft expired",
         closeLabel: "Close", children: [CardText("Start a new task from Sentinel Home.")] }) };
     }
@@ -257,9 +144,7 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
     if (!lock) return { action: "clear" };
     try {
       if (!await store.get<Draft>(key)) return { action: "clear" };
-      const { hours, ...details } = draft.details;
-      const task: Task = { ...details, vendors: draft.vendors, expiresAt: Date.now() + hours * 3_600_000 };
-      await publishTask(bot, channel, owner, task, "slack");
+      await publishTask(bot, channel, owner, { ...draft, vendors: taskVendors() }, "slack");
       await store.delete(key);
       return { action: "clear" };
     } finally {
@@ -271,7 +156,7 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
     return !!id && id.startsWith(`slack:${channel}:`) && /^slack:[^:]+:\d+\.\d+$/.test(id);
   }
 
-  bot.onAction(["sentinel_edit_task", "sentinel_manage_vendors", "sentinel_delete_task"], async event => {
+  bot.onAction(["sentinel_edit_task", "sentinel_delete_task"], async event => {
     if (event.user.userId !== owner || slack.decodeThreadId(event.threadId).channel !== channel) return;
     const id = event.value || slack.encodeThreadId({ channel, threadTs: event.messageId });
     if (!taskInChannel(id)) return;
@@ -282,17 +167,14 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
         callbackId: "sentinel_edit_task", privateMetadata: id, title: "Edit purchasing task", submitLabel: "Save changes",
         children: [
           TextInput({ id: "description", label: "Task description", initialValue: task.description, maxLength: 150 }),
-          TextInput({ id: "budget", label: "Total budget (USDC)", initialValue: usdcDecimal(task.budget) }),
+          alsoTier1(task),
+          TextInput({ id: "tier2Budget", label: "Tier 2 budget (USDC)", initialValue: usdcDecimal(task.tier2Budget ?? task.budget) }),
+          TextInput({ id: "tier1Budget", label: "Tier 1 budget (USDC), only if Tier 1 is allowed", optional: true,
+            initialValue: task.trustedOnly ? "80" : usdcDecimal(task.tier1Budget ?? task.budget) }),
           TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: usdcDecimal(task.cap) }),
           TextInput({ id: "count", label: "Allowed payments", initialValue: String(task.count) }),
           TextInput({ id: "hours", label: "Reset duration (hours)", optional: true, placeholder: "Leave blank to keep current expiry" }),
         ],
-      }));
-    } else if (event.actionId === "sentinel_manage_vendors") {
-      await event.openModal(Modal({
-        callbackId: "sentinel_manage_vendors", privateMetadata: id, title: "Manage approved vendors", submitLabel: "Save vendors",
-        children: [TextInput({ id: "vendors", label: "One Vendor name | 0xWallet per line", multiline: true, maxLength: 2800,
-          initialValue: task.vendors.map(vendor => `${vendor.name} | ${vendor.wallet}`).join("\n") })],
       }));
     } else {
       await event.openModal(Modal({
@@ -306,26 +188,9 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
     const id = event.privateMetadata;
     if (event.user.userId !== owner || !taskInChannel(id)) return { action: "close" };
     try {
-      await updateTask(bot, id, owner, task => ({ ...task, ...patchTaskDetails(task, event.values) }), "slack");
+      await updateTask(bot, id, owner, task => ({ ...task, ...patchTaskDetails(task, formInput(event)), vendors: taskVendors() }), "slack");
     } catch (error) {
       if (error instanceof InputError) return { action: "errors", errors: error.errors };
-      throw error;
-    }
-    return { action: "close" };
-  });
-
-  bot.onModalSubmit("sentinel_manage_vendors", async event => {
-    const id = event.privateMetadata;
-    if (event.user.userId !== owner || !taskInChannel(id)) return { action: "close" };
-    const entries = (event.values.vendors ?? "").split(/\r?\n/).filter(line => line.trim()).map(line => line.split("|"));
-    if (entries.some(entry => entry.length !== 2)) {
-      return { action: "errors", errors: { vendors: "Use one Vendor name | 0xWallet line per vendor." } };
-    }
-    try {
-      const vendors = parseVendors(entries.map(([name, wallet]) => ({ name, wallet })));
-      await updateTask(bot, id, owner, task => ({ ...task, vendors }), "slack");
-    } catch (error) {
-      if (error instanceof InputError) return { action: "errors", errors: { vendors: error.message } };
       throw error;
     }
     return { action: "close" };
@@ -334,18 +199,5 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
   bot.onModalSubmit("sentinel_confirm_delete", async event => {
     if (event.user.userId === owner && taskInChannel(event.privateMetadata)) await deleteTask(bot, event.privateMetadata);
     return { action: "close" };
-  });
-
-  bot.onAction("sentinel_task_details", async (event) => {
-    if (event.user.userId !== owner || slack.decodeThreadId(event.threadId).channel !== channel) return;
-    const id = slack.encodeThreadId({ channel, threadTs: event.messageId });
-    const task = (await bot.thread(id).state)?.task;
-    if (!task) return;
-    await event.openModal(Modal({
-      callbackId: "sentinel_view_task",
-      title: "Approved vendors",
-      closeLabel: "Done",
-      children: task.vendors.map(vendor => CardText(`*${slackText(vendor.name)}*\n\`${vendor.wallet}\``)),
-    }));
   });
 }
