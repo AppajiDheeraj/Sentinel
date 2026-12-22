@@ -158,7 +158,7 @@ function Clients() {
 
 const cells = [
   { id: "mandates", title: "Mandates you set", text: "Choose who can be paid, how much per payment, how many times and until when.", art: <Mandate /> },
-  { id: "negotiation", title: "Seller negotiation", text: "Your agent trades offers with approved sellers over A2A and compares the terms.", art: <Negotiation /> },
+  { id: "negotiation", title: "Seller negotiation", text: "Your agent trades offers with eligible vendors over A2A and compares the terms.", art: <Negotiation /> },
   { id: "checks", title: "Contract checks", text: "A read-only contract call refuses any payment outside your mandate.", art: <Checks /> },
   { id: "approvals", title: "Your approval", text: "Quotes above your automatic limit wait for you before anything moves forward.", art: <Approvals /> },
   { id: "clients", title: "Slack and dashboard", text: "Start a task in either one. Both show the same thread, offers and verdict.", art: <Clients /> },
