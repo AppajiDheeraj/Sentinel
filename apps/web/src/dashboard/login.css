@@ -1,0 +1,70 @@
+/* Owner sign-in. Scoped to .login so it never leaks into the dashboard. */
+
+.login {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: max(32px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(60% 42% at 50% 0%, var(--pai-bg-quaternary), transparent 70%),
+    var(--pai-bg-chrome);
+}
+
+.login-stack {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* Seen once per session, so a short entrance is fine. */
+  animation: login-enter 360ms var(--pai-out-quint) both;
+}
+
+.login-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0; padding-bottom: 4px; }
+.login-hero h1 { margin: 16px 0 6px; font-size: 22px; line-height: 28px; font-weight: 650; letter-spacing: -0.015em; text-wrap: balance; }
+.login-hero p { margin: 0; max-width: 300px; color: var(--pai-text-secondary); font-size: 14.5px; line-height: 21px; text-wrap: pretty; }
+
+.login-card { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+
+.login-input { position: relative; }
+.login .login-input input { height: 42px; padding-right: 44px; font-size: 15px; border-radius: 11px; }
+.login-reveal {
+  position: absolute; top: 3px; right: 3px;
+  width: 36px; height: 36px; border-radius: 8px;
+  display: grid; place-items: center;
+  color: var(--pai-icon-tertiary);
+  transition: background-color 0.12s, color 0.12s;
+}
+.login-reveal:focus-visible { outline-offset: -2px; }
+
+.login-submit.btn { height: 42px; border-radius: 11px; font-size: 14.5px; }
+.login-submit.btn:disabled { opacity: 1; background: var(--pai-bg-primary-hover); }
+
+.login-note {
+  margin: 0; color: var(--pai-text-tertiary); font-size: 12.5px; line-height: 16px; text-align: center; text-wrap: balance;
+}
+.login-note svg { display: inline; vertical-align: -3px; margin-right: 4px; color: var(--pai-icon-success-primary); }
+
+.login-wallet {
+  align-self: center;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 0 12px; border-radius: 9999px;
+  color: var(--pai-text-secondary); font-size: 13.5px; text-decoration: none;
+  transition: background-color 0.12s, color 0.12s;
+}
+.login-wallet strong { font-weight: 550; color: var(--pai-text-primary); }
+.login-wallet svg { color: var(--pai-icon-tertiary); transition: transform 0.16s var(--pai-ease); }
+.login-wallet:focus-visible { border-radius: 9999px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .login-reveal:hover { background: var(--pai-bg-hover); color: var(--pai-icon-primary); }
+  .login-wallet:hover { background: var(--pai-bg-hover); color: var(--pai-text-primary); }
+  .login-wallet:hover svg { transform: translateX(2px); }
+}
+
+@keyframes login-enter { from { opacity: 0; transform: translateY(6px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .login-stack { animation: login-fade 200ms ease both; }
+  .login-wallet svg { transition: none; }
+}
+@keyframes login-fade { from { opacity: 0; } }

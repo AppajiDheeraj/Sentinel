@@ -13,9 +13,9 @@
 
 [Run locally](#run-locally) · [Connect a wallet](#connect-a-wallet) · [Record the demo](#record-the-demo) · [Pitch deck](docs/Ash_Sentinel.pdf)
 
-Sentinel is a ChainShift hackathon project. Give it a purchasing task, add the vendors and receiving wallets you trust, and set the budget, cap, payment count and expiry. The six agents help you plan the purchase and evaluate the quote. You decide whether to approve it.
+Sentinel is a ChainShift hackathon project. Give it a purchasing task, add the vendors and receiving wallets you trust, and set the budget, cap, payment count and expiry. The six buyer roles plan the purchase, negotiate with selected demo sellers, and check the agreed offer. The owner reviews offers above the automatic limit.
 
-An approval in this demo calls the existing mandate contract in simulation mode. Each receipt records the result and **0 USDC moved**. A simulated payment consumes zero payment slots.
+An eligible offer in this demo calls the existing mandate contract in simulation mode. Each receipt records the result and **0 USDC moved**. A simulated payment consumes zero payment slots.
 
 ## What you can do
 
@@ -36,10 +36,12 @@ flowchart LR
     Requests --> Router["Sentinel · Gemini router"]
     Router --> Workflow["Workflow SDK"]
     Requests -->|Explicit quote| Workflow
-    Workflow -->|Plan| Plan["Planner + Scout"]
-    Workflow -->|Quote| Review["Negotiator + Guardian"]
-    Review --> Owner{"Owner decision"}
-    Owner -->|Approve| Limits["Recheck task limits"]
+    Workflow --> Plan["Planner + Scout"]
+    Plan --> Review["Negotiator + Guardian"]
+    Review <-->|A2A| Sellers["Electronics sellers"]
+    Review -->|Above automatic limit| Owner{"Owner decision"}
+    Review -->|Within automatic limit| Limits["Recheck task limits"]
+    Owner -->|Approve| Limits
     Owner -->|Reject or expire| Receipt["Receipt in web and Slack"]
     Limits -->|Within task limits| Contract["SentinelMandate.pay via eth_call"]
     Limits -->|Outside task limits| Verifier
@@ -47,7 +49,7 @@ flowchart LR
     Verifier --> Receipt
 ```
 
-The dashboard and Slack share a task ID built from the Slack thread. The AI SDK runs Gemini for routing and specialist responses. The Workflow SDK holds the approval open, and the [contract](contracts/SentinelMandate.sol) enforces the allowed sender and payees, budget, cap, count and expiry on simulated calls. Model output is advisory. The model receives no wallet key or approval hook.
+The dashboard and Slack share a task ID built from the Slack thread. The automatic catalog flow uses deterministic buyer and seller rules. The AI SDK runs Gemini for the existing conversational workflow. The Workflow SDK holds the approval open, and the [contract](contracts/SentinelMandate.sol) enforces the allowed sender and payees, budget, cap, count and expiry on simulated calls. Model output is advisory. The model receives no wallet key or approval hook.
 
 | Agent | What to look for |
 | --- | --- |
@@ -105,53 +107,20 @@ The contract owner sets the authorized agent when creating a mandate. The server
 
 The ID is assigned only when the mandate creation transaction succeeds and is scoped to its contract deployment. If there's no successful creation transaction for your mandate yet, the contract owner needs to create it with the deployment's test token first.
 
-## Record the demo
+## Record the A2A purchasing demo
 
-### 1. Sign in and create the task
+Run the app with Slack, Redis, and the dashboard passcode configured. For contract verdicts, configure a funded demo mandate on Base Sepolia using only test funds. Use an 80 USDC on-chain cap, a budget of at least 100 USDC, at least one remaining payment, and the dummy seller wallets listed below. Leave the redirected wallet ending in `4444` off the mandate. An isolated local EVM on chain ID 31337 also works. Set `SENTINEL_A2A_URL` to the app origin if the workflow cannot reach the app at `127.0.0.1:$PORT`.
 
-1. Open the local dashboard. In **Owner passcode**, enter the value of `SENTINEL_DASHBOARD_PASSWORD` from `apps/web/.env`. Click **Sign in**.
-2. Click **Set up a task** on the empty dashboard. If you already have tasks, click the square pencil icon (**New task**) at the top of the sidebar. On mobile, open **Task threads** first.
-3. Fill in the form exactly as shown below. The sample wallet is only for the simulation walkthrough.
+On the dashboard choose **New task**, enter `Buy 10 wireless mice. You can spend up to 80 USDC automatically.`, and set the task budget and max per payment to **100 USDC**. The automatic limit comes from the request or the **Automatic simulation limit** field. Add an optional delivery deadline as `by Friday` or `by YYYY-MM-DD`. The demo uses end of day UTC and screens offers against the seller’s delivery estimate. Saving the task starts negotiation with the selected sellers.
 
-   | Field | Enter |
-   | --- | --- |
-   | Task | `Buy one USB-C hub for the demo laptop` |
-   | Total budget (USDC) | `50` |
-   | Max per payment | `15` |
-   | Allowed payments | `3` |
-   | Active for (hours) | `1` |
-   | Testnet mandate ID | Leave blank for this walkthrough. |
-   | Vendor name | `Demo Supply` |
-   | Receiving wallet | `0x1111111111111111111111111111111111111111` |
+| Select only | Demo payee | Expected result |
+| --- | --- | --- |
+| Pixel Supply | `0x1111111111111111111111111111111111111111` | 76 USDC. The workflow automatically simulates the payment. |
+| Circuit Depot | `0x2222222222222222222222222222222222222222` | 86 USDC. Reject to stop. Approve to see the 80 USDC contract cap refuse the offer. The workflow waits for a replacement mandate until the offer expires. |
+| Flash Electronics | `0x3333333333333333333333333333333333333333` | 60 USDC with an out-of-mandate payout address. Guardian flags it. A read-only contract simulation returns `PayeeNotInMandate` with 0 USDC moved. |
 
-4. Click **Create task**. The first vendor row is included when you submit. **Add vendor** opens another row if you need a second vendor.
-5. Open **Task details** and confirm the budget is **50 USDC**, the per-payment cap is **15 USDC**, **Allowed payments** is **3**, and **Active until** is about one hour from now. Scroll down to **Crew** to see the six cards. Click **Open thread in Slack** to locate the matching task message.
+Open **A2A conversation** on the offer for the exchanged messages. **Task details → Seller Agent Cards** links to the approved sellers. The [A2A directory](http://localhost:3000/api/a2a) links to all nine cards. The dashboard and Slack thread show the same outcome. Each Slack run has one activity reply containing the seller negotiation and the crew assessments, with a mascot beside each speaker. Slack loads the mascots from the public HTTPS origin in `SENTINEL_PUBLIC_URL`. Above the automatic limit, the owner can answer in either the dashboard or the private Slack approval message.
 
-### 2. Generate a plan
+The app uses `eth_call` and reports 0 USDC moved in every simulation. A passing simulation leaves order confirmation and delivery pending. With no demo RPC or mandate configured the contract verdict reads **Simulation unavailable**.
 
-1. In **Message Sentinel**, enter `Plan this purchase using the approved vendors.` and press Enter.
-2. Wait for the reply. Click **Consulted Planner and Scout** beneath it. Check that Planner addresses the 50 USDC budget and 15 USDC cap and that Scout mentions Demo Supply or the evidence still needed.
-3. In Slack, look for the dashboard message and the **Plan ready** report in the new task thread.
-
-### 3. Review and approve a quote
-
-1. In the dashboard's **Message Sentinel** box, paste the following and press Enter. To send it from Slack instead, open the task's **thread**, select the `@Sentinel` mention from Slack's picker, then paste the same command after the mention.
-
-   ```text
-   quote 0x1111111111111111111111111111111111111111 10
-   ```
-
-2. In the dashboard, look for **Approve 10 USDC?** and **Approval needed**. Expand the breakdown if it is collapsed. Confirm **Demo Supply**, the receiving wallet ending in **1111**, the **15 USDC** cap and the **10 USDC** quote. Expand **Consulted** to read Guardian and Negotiator.
-3. In Slack, open **Apps → Sentinel → Messages** or open the private approval from the task thread. Compare the vendor, wallet, and 10 USDC amount with the dashboard card.
-4. Click **Approve 10 USDC** in the dashboard once. Wait for the receipt. With the current demo values and no configured mandate, expect **Unavailable** in the dashboard and **Simulation unavailable** in Slack. Expand **Consulted** again to see the Verifier's note. Capture the receipt showing **USDC moved: 0**.
-
-### 4. Record both refusal paths
-
-1. Send that same 10 USDC quote again. On the new proposal, click **Reject** in Slack if the public webhook is connected. With local-only setup, click **Reject** in the dashboard. Look for **You rejected it** in the dashboard and **Quote rejected** in Slack.
-2. Send `quote 0x1111111111111111111111111111111111111111 20`. Confirm the quote is above the **15 USDC** cap, then click **Approve 20 USDC**. Look for **Outside task limits** and **USDC moved: 0**. This refusal happens before the contract call.
-
-A public HTTPS webhook is required for Slack-originated mentions and approval buttons. With Slack credentials and Redis configured locally, dashboard-originated requests can still post task messages, approval DMs and updated receipts to Slack. See [Slack setup](#set-up-slack-redis-and-gemini) for the webhook URLs.
-
-For **Contract accepted**, repeat the 10 USDC test with a real testnet mandate and use its allowed vendor's public address in both the task form and the quote. Enter that mandate ID in the form or configure it as the server default. For **Contract refused**, create a separate task with a wallet approved in the task but absent from that mandate's payee list, then approve a quote within the task limits. If any specialist shows **Assessment unavailable**, check Gemini access before recording that role.
-
-The cloud and specialist avatars come from [Bloub](https://bloub.vercel.app/).
+[Slide-ready incident copy](docs/incident.md) accompanies the existing PDF pitch. The cloud and specialist avatars come from [Bloub](https://bloub.vercel.app/).

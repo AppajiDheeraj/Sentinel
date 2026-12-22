@@ -8,6 +8,7 @@ export type Task = {
   expiresAt: number;
   vendors: { name: string; wallet: `0x${string}` }[];
   mandateId?: string;
+  autoPayLimit?: string;
 };
 
 export function dollars(raw: string | undefined) {

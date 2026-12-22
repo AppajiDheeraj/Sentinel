@@ -1,13 +1,14 @@
 import type { View as SlackView } from "@slack/types";
+import { approvedSellers, sellers } from "@sentinel/engine/sellers";
 import { randomUUID } from "node:crypto";
 import { addVendor, parseTaskDetails, usdc, usdcDecimal, type Task, type TaskDetails } from "@sentinel/engine/purchases";
 import {
-  CardText, Modal, slackText, slackThreadLink, taskLimits, TextInput,
+  CardText, Checkboxes, Modal, SelectOption, slackText, slackThreadLink, taskLimits, TextInput,
 } from "@sentinel/engine/slack";
-import { InputError, parseVendors, patchTaskDetails } from "./task-input";
+import { InputError, parseDetails, parseVendors, patchTaskDetails } from "./task-input";
 import { deleteTask, publishTask, readTask, taskIds, updateTask, type Bot } from "./tasks";
 
-type Draft = { details: TaskDetails; vendors: Task["vendors"] };
+type Draft = { details: TaskDetails & Pick<Task, "autoPayLimit">; vendors: Task["vendors"] };
 const draftTtl = 30 * 60 * 1000;
 
 
@@ -69,7 +70,8 @@ function reviewModal(key: string, draft: Draft) {
       CardText(slackText(draft.details.description)),
       taskLimits(draft.details, "Duration", `${draft.details.hours} hours`),
       ...draft.vendors.map(vendor => CardText(`*${slackText(vendor.name)}*\n\`${vendor.wallet}\``)),
-      CardText("After you create the task, tag Sentinel in its thread."),
+      ...(draft.details.autoPayLimit ? [CardText(`Automatic simulation limit: ${usdc(draft.details.autoPayLimit)}.`)] : []),
+      ...(approvedSellers(draft.vendors).length ? [CardText("Creating the task starts negotiation with the selected seller agents.")] : []),
     ],
   });
 }
@@ -140,12 +142,16 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
       submitLabel: "Next",
       children: [
         CardText(`Tasks are posted in ${slackText(channelInfo?.name ?? channel)}.`),
-        TextInput({ id: "description", label: "Task description", maxLength: 150, placeholder: "Buy notebooks for the team" }),
+        TextInput({ id: "description", label: "Task description", maxLength: 150, placeholder: "Buy 10 wireless mice" }),
         TextInput({ id: "budget", label: "Total budget (USDC)", initialValue: "10" }),
         TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: "10" }),
         TextInput({ id: "count", label: "Number of allowed payments", initialValue: "1" }),
         TextInput({ id: "hours", label: "Active duration (hours)", initialValue: "24" }),
+        TextInput({ id: "autoPayLimit", label: "Automatic simulation limit (USDC)", optional: true }),
         TextInput({ id: "mandateId", label: "Testnet mandate ID", optional: true }),
+        Checkboxes({ id: "sellers", label: "Demo electronics sellers", optional: true,
+          options: sellers.map(seller => SelectOption({ label: seller.name, value: seller.id })) }),
+
       ],
     }));
   });
@@ -155,8 +161,18 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
     const parsed = parseTaskDetails(event.values);
     if (!parsed.details) return { action: "errors", errors: parsed.errors };
     const id = randomUUID();
-    const draft: Draft = { details: parsed.details, vendors: [] };
+    let autoPayLimit: string | undefined;
+    try {
+      ({ autoPayLimit } = parseDetails(event.values));
+    } catch (error) {
+      if (error instanceof InputError) return { action: "errors", errors: error.errors };
+      throw error;
+    }
+    const selected = event.multiValues?.sellers ?? [];
+    const draft: Draft = { details: { ...parsed.details, autoPayLimit }, vendors: sellers
+      .filter(seller => selected.includes(seller.id)).map(({ name, wallet }) => ({ name, wallet })) };
     await store.set(draftKey(id)!, draft, draftTtl);
+    if (draft.vendors.length) return { action: "push", modal: reviewModal(id, draft) };
     return { action: "push", modal: Modal({
       callbackId: "sentinel_vendor", privateMetadata: id, title: "Approved vendors", submitLabel: "Next",
     }) };
