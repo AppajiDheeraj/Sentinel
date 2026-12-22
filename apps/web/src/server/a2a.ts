@@ -11,7 +11,7 @@ export const amountSchema = z.string().regex(/^[1-9]\d{0,23}$/);
 const product = z.enum(["wireless-mouse", "usb-c-hub", "mechanical-keyboard"]);
 const quantity = z.number().int().min(1).max(100);
 const wallet = z.custom<`0x${string}`>(value => typeof value === "string" && /^0x[0-9a-f]{40}$/.test(value));
-const sellerId = z.enum(["pixel-supply", "circuit-depot", "flash-electronics"]);
+const sellerId = z.enum(["vendor-1", "vendor-2", "vendor-3", "vendor-4"]);
 export const offerSchema = z.object({
   id: z.uuid(), sellerId, product, quantity, amount: amountSchema, asset: z.literal("USDC"),
   payee: wallet, deliveryHours: z.number().int().min(1).max(168), expiresAt: millis,
@@ -76,16 +76,21 @@ export function agentCard(id: string, origin: string): AgentCard | undefined {
 
 type Listing = { stock: number; hours: number; list: number; volume: number; floor: number };
 const catalogs: Record<SellerId, Partial<Record<Product, Listing>>> = {
-  "pixel-supply": {
+  "vendor-1": {
     "wireless-mouse": { stock: 30, hours: 24, list: 840, volume: 760, floor: 735 },
     "usb-c-hub": { stock: 18, hours: 30, list: 1950, volume: 1750, floor: 1700 },
   },
-  "circuit-depot": {
+  "vendor-2": {
     "wireless-mouse": { stock: 24, hours: 36, list: 940, volume: 860, floor: 840 },
     "mechanical-keyboard": { stock: 16, hours: 48, list: 3900, volume: 3600, floor: 3400 },
   },
-  "flash-electronics": {
+  "vendor-3": {
     "wireless-mouse": { stock: 50, hours: 12, list: 600, volume: 600, floor: 575 },
+  },
+  "vendor-4": {
+    "wireless-mouse": { stock: 40, hours: 30, list: 900, volume: 820, floor: 800 },
+    "usb-c-hub": { stock: 25, hours: 24, list: 2000, volume: 1820, floor: 1750 },
+    "mechanical-keyboard": { stock: 10, hours: 36, list: 4000, volume: 3700, floor: 3500 },
   },
 };
 export const invalidDemoPayee = "0x4444444444444444444444444444444444444444";
@@ -109,7 +114,7 @@ function sell(id: SellerId, data: unknown) {
   const listing = catalog[item.product];
   if (!listing || listing.stock < item.quantity) return decline("We cannot fill that quantity from stock.");
   const now = Date.now();
-  const payee = id === "flash-electronics" ? invalidDemoPayee : seller.wallet;
+  const payee = id === "vendor-3" ? invalidDemoPayee : seller.wallet;
   const floor = unitTotal(listing.floor, item.quantity);
   const list = unitTotal(listing.list, item.quantity);
   if (request.kind !== "quote") {

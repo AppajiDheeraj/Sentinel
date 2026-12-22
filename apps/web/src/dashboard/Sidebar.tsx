@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Monitor, Moon, Search, SquarePen, Sun, Wallet, X } from "lucide-react";
+import { ListTodo, LogOut, Monitor, ReceiptText, Store, Moon, Search, SquarePen, Sun, Wallet, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentAvatar } from "./Avatar";
 import type { TaskSummary } from "./api";
@@ -18,7 +18,11 @@ function when(at: number) {
     : date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTheme, onSignOut, open, onClose }: {
+export type View = "tasks" | "vendors" | "receipts";
+
+export function Sidebar({ view, onView, tasks, loading, activeId, onSelect, onNew, theme, onTheme, onSignOut, open, onClose }: {
+  view: View;
+  onView: (view: View) => void;
   tasks: TaskSummary[];
   loading: boolean;
   activeId: string | null;
@@ -52,6 +56,11 @@ export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTh
       {open && <button ref={close} type="button" className="icon-btn nav-close" aria-label="Close task threads" onClick={onClose}>
         <X size={18} />
       </button>}
+      <div className="side-nav">
+        {([["tasks", "Tasks", ListTodo], ["vendors", "Vendors", Store], ["receipts", "Receipts", ReceiptText]] as const).map(([id, label, Icon]) => (
+          <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => onView(id)}><Icon size={16} aria-hidden /> {label}</button>
+        ))}
+      </div>
       <div className="sidebar-section">Task threads</div>
       <nav className="session-list">
         {loading && tasks.length === 0 && <div className="session-empty"><span className="shimmer">Loading tasks…</span></div>}
@@ -62,7 +71,7 @@ export function Sidebar({ tasks, loading, activeId, onSelect, onNew, theme, onTh
           const expired = t.task.expiresAt <= Date.now();
           const dot = expired ? undefined : STATUS_DOT[t.status];
           return (
-            <button key={t.id} className="session" aria-current={t.id === activeId || undefined} onClick={() => onSelect(t.id)}>
+            <button key={t.id} className="session" aria-current={(view === "tasks" && t.id === activeId) || undefined} onClick={() => onSelect(t.id)}>
               <AgentAvatar id="sentinel" size={36} asleep={expired} />
               <span className="session-main">
                 <span className="session-top">
