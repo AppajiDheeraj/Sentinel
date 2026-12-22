@@ -104,9 +104,9 @@ export function Menu() {
                   <div className="offer" />
                   <div className="offer" />
                   <div className="offer">
-                    <Image src="/agents/flash-electronics.svg" alt="" width={40} height={40} unoptimized />
+                    <Image src="/agents/vendor-3.svg" alt="" width={40} height={40} unoptimized />
                     <span>
-                      Flash Electronics
+                      Vendor 3
                       <small>60 USDC · refused</small>
                     </span>
                   </div>
