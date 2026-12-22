@@ -2,9 +2,10 @@
 
 import { sellers } from "@sentinel/engine/sellers";
 import { useEffect, useRef } from "react";
-import { BadgeCheck, ChevronsRight, ExternalLink, Pencil } from "lucide-react";
+import { ChevronsRight, ExternalLink, Pencil } from "lucide-react";
 import { AgentAvatar } from "./Avatar";
-import { formatUsdc, shortWallet, type TaskDetail, type TaskInput } from "./api";
+import { formatUsdc, shortWallet, type TaskDetail, type TaskInput, type VendorRecord } from "./api";
+import { TIERS, type Tier } from "@sentinel/engine/trust";
 import { CREW, type AgentId } from "./crew";
 import { TaskForm } from "./TaskForm";
 
@@ -27,9 +28,10 @@ function busyAgents(detail?: TaskDetail): AgentId[] {
   return latest.quote ? ["negotiator", "guardian"] : ["planner", "scout"];
 }
 
-export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }: {
+export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, onClose }: {
   mode: PanelMode;
   detail?: TaskDetail;
+  vendors: VendorRecord[];
   onMode: (mode: PanelMode) => void;
   onCreate: (input: TaskInput) => Promise<void>;
   onUpdate: (input: TaskInput) => Promise<void>;
@@ -59,7 +61,7 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
         <>
           <div className="panel-section">{mode === "create" ? "New task" : "Edit task"}</div>
           <div className="panel-form">
-            <TaskForm key={mode + (detail?.id ?? "")} task={mode === "edit" ? task : undefined} onSubmit={mode === "create" ? onCreate : onUpdate}
+            <TaskForm key={mode + (detail?.id ?? "")} vendors={vendors} task={mode === "edit" ? task : undefined} onSubmit={mode === "create" ? onCreate : onUpdate}
               onCancel={mode === "edit" || detail ? () => onMode("view") : undefined} />
           </div>
         </>
@@ -72,7 +74,9 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
           <div className="panel-group">
             <p className="task-description">{task.description}</p>
             <dl className="facts">
-              <div><dt>Total budget</dt><dd>{formatUsdc(task.budget)}</dd></div>
+              <div><dt>Vendors allowed</dt><dd>{task.trustedOnly ? "Tier 2 only" : "Tier 2 and Tier 1"}</dd></div>
+              <div><dt>Tier 2 budget</dt><dd>{formatUsdc(task.tier2Budget ?? task.budget)}</dd></div>
+              {!task.trustedOnly && <div><dt>Tier 1 budget</dt><dd>{formatUsdc(task.tier1Budget ?? task.budget)}</dd></div>}
               <div><dt>Max per payment</dt><dd>{formatUsdc(task.cap)}</dd></div>
               <div><dt>Allowed payments</dt><dd>{task.count}</dd></div>
               <div><dt>Active until</dt><dd>{new Date(task.expiresAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
@@ -82,21 +86,10 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
           </div>
 
           <div className="panel-section panel-section-row">
-            Verified vendors <span className="tag">{task.vendors.length}</span>
+            Vendors <span className="tag">{sellers.length}</span>
           </div>
           <ul className="panel-group vendor-list">
-            {task.vendors.map((v) => {
-              const seller = sellers.find((s) => s.wallet === v.wallet.toLowerCase());
-              return seller ? <SellerAgent key={v.wallet} seller={seller} wallet={v.wallet} /> : (
-                <li key={v.wallet} className="vendor-row">
-                  <span className="vendor-tile"><BadgeCheck size={18} className="verified" /></span>
-                  <div className="vendor-main">
-                    <div className="vendor-name">{v.name}</div>
-                    <div className="vendor-wallet mono" title={v.wallet}>{shortWallet(v.wallet)}</div>
-                  </div>
-                </li>
-              );
-            })}
+            {sellers.map((seller) => <SellerAgent key={seller.id} seller={seller} tier={vendors.find((v) => v.id === seller.id)?.tier} />)}
           </ul>
           <a className="btn secondary panel-link" href={detail.slackUrl} target="_blank" rel="noreferrer">
             Open thread in Slack <ExternalLink size={14} />
@@ -125,14 +118,14 @@ export function RightPanel({ mode, detail, onMode, onCreate, onUpdate, onClose }
   );
 }
 
-/** An approved vendor that is also a demo A2A seller agent: its mascot, wallet, and Agent Card. */
-function SellerAgent({ seller, wallet }: { seller: (typeof sellers)[number]; wallet: string }) {
+/** A demo vendor and its A2A seller agent: mascot, trust tier, wallet, and Agent Card. */
+function SellerAgent({ seller, tier }: { seller: (typeof sellers)[number]; tier?: Tier }) {
   return (
     <li className="vendor-row seller-agent">
       <span className="vendor-tile"><AgentAvatar id={seller.id} size={28} /></span>
       <div className="vendor-main">
-        <div className="vendor-name">{seller.name} <BadgeCheck size={14} className="verified" aria-label="Verified" /></div>
-        <div className="vendor-wallet mono" title={wallet}>{shortWallet(wallet)}</div>
+        <div className="vendor-name">{seller.name} {tier !== undefined && <span className={`status-pill ${TIERS[tier].tone}`}>{TIERS[tier].label}</span>}</div>
+        <div className="vendor-wallet" title={seller.wallet}>{seller.walletLabel} · <span className="mono">{shortWallet(seller.wallet)}</span></div>
         <div className="seller-meta">
           <span className="seller-proto">A2A 1.0 · JSON-RPC</span>
           <a href={`/api/a2a/${seller.id}/.well-known/agent-card.json`} target="_blank" rel="noreferrer"
