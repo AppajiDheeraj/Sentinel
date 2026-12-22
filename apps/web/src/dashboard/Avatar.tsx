@@ -35,7 +35,8 @@ function subscribe(f: (t: number) => void) {
 }
 const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-type Props = { id: MascotId; size: number; working?: boolean; asleep?: boolean; typing?: boolean };
+// `state` and `paper` let pages outside the dashboard pick an animation and the colour behind the eyes.
+type Props = { id: MascotId; size: number; working?: boolean; asleep?: boolean; typing?: boolean; state?: StateId; paper?: string; phase?: number };
 
 export function AgentAvatar(props: Props) {
   if (props.id === "sentinel") {
@@ -44,15 +45,15 @@ export function AgentAvatar(props: Props) {
   return <SpecialistAvatar {...props} />;
 }
 
-function SpecialistAvatar({ id, size, working, asleep, typing }: Props) {
+function SpecialistAvatar({ id, size, working, asleep, typing, state, paper: surface, phase = 0 }: Props) {
   const crew = mascot(id);
   const dark = useIsDark();
-  const paper = dark ? PAPER.dark : PAPER.light;
+  const paper = surface ?? (dark ? PAPER.dark : PAPER.light);
   const ink = COLOR_BY_ID.get(crew.color)?.hex ?? "#0a0a0c";
   const uid = useId().replace(/[^\w-]/g, "");
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState(false);
-  const want: StateId = hover ? "wink" : typing ? "thinking" : working ? "orbit" : "idle";
+  const want: StateId = hover ? "wink" : state ?? (typing ? "thinking" : working ? "orbit" : "idle");
 
   const engine = useRef<BotEngine>(null);
   engine.current ??= new BotEngine(RAYON, want, SHAPE_BY_ID.get(crew.shape)?.radii ?? null, EXPRESSION_BY_ID.get(asleep ? "somnolent" : "neutre") ?? null);
@@ -75,7 +76,8 @@ function SpecialistAvatar({ id, size, working, asleep, typing }: Props) {
   useEffect(() => {
     if (still || !svg.current) return;
     let stop = () => {};
-    const start = performance.now() / 1000;
+    // A head start in seconds keeps mascots that mount together from blinking in unison.
+    const start = performance.now() / 1000 - phase;
     const io = new IntersectionObserver(([e]) => {
       stop();
       if (e.isIntersecting)
