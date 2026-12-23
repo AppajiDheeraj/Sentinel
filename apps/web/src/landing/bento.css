@@ -1,12 +1,12 @@
 /* Proportions follow the reference: three near-square cells over two wide ones, hairlines, no gaps. */
-.bento { padding: 40px 20px 128px; color: var(--ink); }
+.bento { padding: 40px 20px 128px; color: var(--paper); }
 .bento h2 { font-size: clamp(36px, 5vw, 60px); font-weight: 700; line-height: 1.1; letter-spacing: -0.045em; text-align: center; text-wrap: balance; }
 .bento h2 span { color: var(--coral); }
-.bento ul { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 1100px; margin: 52px auto 0; border-top: 1px solid #dde3f0; border-left: 1px solid #dde3f0; background: #fff; }
-.bento li { grid-column: span 2; display: flex; flex-direction: column; min-height: 400px; overflow: hidden; border-right: 1px solid #dde3f0; border-bottom: 1px solid #dde3f0; scroll-margin-top: 96px; }
+.bento ul { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 1100px; margin: 52px auto 0; border-top: 1px solid #303030; border-left: 1px solid #303030; background: #141414; }
+.bento li { grid-column: span 2; display: flex; flex-direction: column; min-height: 400px; overflow: hidden; border-right: 1px solid #303030; border-bottom: 1px solid #303030; scroll-margin-top: 96px; }
 .bento li:nth-child(n + 4) { grid-column: span 3; }
 .bento h3 { padding: 24px 24px 0; font-size: 23px; font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
-.bento li p { max-width: 30em; padding: 10px 24px 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
+.bento li p { max-width: 30em; padding: 10px 24px 0; font-size: 15px; line-height: 1.45; color: #bdbdbd; }
 .scene { display: block; width: 100%; max-height: 280px; margin-top: auto; padding-top: 16px; font-family: var(--font-sans), sans-serif; font-weight: 600; }
 .scene .lift { transition: transform 0.3s var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {

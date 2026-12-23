@@ -49,7 +49,7 @@ function Negotiation() {
       </g>
       <path d="M104 92v40" stroke={ink} strokeWidth={1.2} strokeDasharray="3 4" />
       <ellipse cx={104} cy={90} rx={13} ry={9} fill="var(--coral)" />
-      <text x={104} y={94} textAnchor="middle" fill="#fff" fontSize={11} fontWeight={700}>86</text>
+      <text x={104} y={94} textAnchor="middle" fill="#fff" fontSize={11} fontWeight={700}>0.86</text>
       <Slab x={262} y={182} size={66} h={12}>
         <path d="M0-19L19 14h-38z" fill="#e052b0" />
       </Slab>
@@ -57,7 +57,7 @@ function Negotiation() {
   );
 }
 
-/* Checks: a coin stack beside a standing chart of the three demo quotes against the 80 USDC cap. */
+/* Checks: a coin stack beside a standing chart of the three demo quotes against the 0.80 USDC cap. */
 function Checks() {
   const quotes = [{ v: 76 }, { v: 86, over: true }, { v: 60 }];
   return (
@@ -74,11 +74,11 @@ function Checks() {
         {quotes.map(({ v, over }, i) => (
           <g key={v}>
             <rect x={28 + i * 40} y={112 - v * 0.9} width={22} height={v * 0.9} rx={3} fill={over ? "var(--coral)" : soft} />
-            <text x={39 + i * 40} y={106 - v * 0.9} textAnchor="middle" fontSize={10} fill={over ? "var(--coral)" : ink}>{v}</text>
+            <text x={39 + i * 40} y={106 - v * 0.9} textAnchor="middle" fontSize={10} fill={over ? "var(--coral)" : ink}>{(v / 100).toFixed(2)}</text>
           </g>
         ))}
         <path d="M10 40h140" stroke={navy} strokeWidth={1.4} strokeDasharray="5 4" />
-        <text x={150} y={34} textAnchor="end" fontSize={9} fill={navy}>cap 80</text>
+        <text x={150} y={34} textAnchor="end" fontSize={9} fill={navy}>cap 0.80</text>
       </g>
       <Shadow x={72} y={206} size={90} />
       <Slab x={72} y={192} size={70} h={14} />
@@ -130,7 +130,7 @@ function Clients() {
       <g transform={onWall(240, 92)}>
         <rect width={180} height={104} rx={9} fill="#fff" stroke={ink} strokeWidth={1.4} />
         <circle cx={90} cy={8} r={2} fill={ink} />
-        <text x={90} y={50} textAnchor="middle" fontSize={20} fill={navy}>Approve 86?</text>
+        <text x={90} y={50} textAnchor="middle" fontSize={20} fill={navy}>Approve 0.86?</text>
         <rect x={34} y={66} width={52} height={20} rx={10} fill={blue} />
         <rect x={94} y={66} width={52} height={20} rx={10} fill={pale} />
       </g>

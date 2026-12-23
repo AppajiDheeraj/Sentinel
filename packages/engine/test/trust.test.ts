@@ -20,3 +20,10 @@ test("each tier has its own budget, reduced by earlier approved orders", () => {
   assert.match(tierRefusal(task, one.wallet, "40000001", tiers, { 2: 60000000n })!, /Tier 2 budget/);
   assert.equal(tierRefusal(task, two.wallet, "50000000", tiers, { 2: 100000000n }), undefined);
 });
+
+test("new mandates apply the current tier cap to each payment independently", () => {
+  const current = { ...task, tierCaps: true };
+  assert.equal(tierRefusal(current, one.wallet, "100000000", tiers, { 2: 60000000n }), undefined);
+  assert.match(tierRefusal(current, one.wallet, "50000001", { ...tiers, "vendor-1": 1 })!, /Tier 1 cap/);
+  assert.match(tierRefusal({ ...current, trustedOnly: true }, two.wallet, "1", tiers)!, /Tier 2/);
+});

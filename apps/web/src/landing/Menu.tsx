@@ -65,7 +65,7 @@ export function Menu() {
             </span>
             Menu
           </button>
-          <Link href="/landing" className="logo" aria-label="Sentinel home" onClick={close}>
+          <Link href="/" className="logo" aria-label="Sentinel home" onClick={close}>
             <Image src="/sentinel-cloud.png" alt="" width={34} height={34} priority />
             <span>Sentinel</span>
           </Link>
@@ -73,8 +73,8 @@ export function Menu() {
             <Link href="/wallet" className="button is-quiet">
               Wallet
             </Link>
-            <Link href="/" className="button is-accent">
-              Open app
+            <Link href="/dashboard" className="button is-accent">
+              Get Started
             </Link>
           </div>
         </div>
@@ -107,12 +107,12 @@ export function Menu() {
                     <Image src="/agents/vendor-3.svg" alt="" width={40} height={40} unoptimized />
                     <span>
                       Vendor 3
-                      <small>60 USDC · refused</small>
+                      <small>0.60 USDC · refused</small>
                     </span>
                   </div>
                 </div>
-                <p className="scribble">0 USDC moved!</p>
-                <Link href="/" className="button is-light" onClick={close}>
+                <p className="scribble">Testnet only</p>
+                <Link href="/dashboard" className="button is-light" onClick={close}>
                   See the demo
                 </Link>
               </div>
@@ -120,8 +120,8 @@ export function Menu() {
                 <Link href="/wallet" className="button is-quiet">
                   Wallet
                 </Link>
-                <Link href="/" className="button is-accent">
-                  Open app
+                <Link href="/dashboard" className="button is-accent">
+                  Get Started
                 </Link>
               </div>
             </div>

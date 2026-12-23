@@ -1,11 +1,11 @@
-.footer { overflow: hidden; padding-top: 72px; border-top: 1px solid #201d1d14; }
+.footer { overflow: hidden; padding-top: 72px; border-top: 1px solid #303030; }
 .footer-top { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(3, minmax(0, 1fr)); gap: 24px; padding: 0 30px; }
 .footer h2 { max-width: 12em; font-size: 34px; line-height: 1.12; letter-spacing: -0.03em; }
 .footer-note { margin-top: 14px; font-family: var(--font-hand), cursive; font-size: 24px; color: var(--coral); }
 .footer-actions { display: flex; align-items: center; margin-top: 32px; }
 .button.is-round { border-radius: 48px; }
 .button.is-coral { background: var(--coral); color: #fff; }
-.square { display: grid; place-items: center; width: 40px; height: 40px; margin-left: 32px; border-radius: 50%; background: #201d1d0d; transition: border-radius 0.3s var(--ease), transform 0.16s var(--ease-out); }
+.square { display: grid; place-items: center; width: 40px; height: 40px; margin-left: 32px; border-radius: 50%; background: #eee; transition: border-radius 0.3s var(--ease), transform 0.16s var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
   .button.is-coral:hover { border-radius: 48px; }
   .square:hover { border-radius: 2px; }
