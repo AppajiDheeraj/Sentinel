@@ -23,12 +23,13 @@ export function tierBudget(task: Task, tier: Tier) {
 
 export function tierRefusal(task: Task, wallet: string, amount: string, tiers: Tiers, spent: Spent = {}) {
   const seller = sellerByWallet(wallet);
-  if (!seller) return;
+  if (!seller) return "Vendor not eligible.";
   const tier = tiers[seller.id];
   if (tier === 0) return `${seller.name} is Tier 0 (malicious) and cannot receive an order.`;
   if (tier === 1 && task.trustedOnly) return `${seller.name} is Tier 1. This task only buys from Tier 2 vendors.`;
-  const left = tierBudget(task, tier) - (spent[tier] ?? BigInt(0));
+  const left = tierBudget(task, tier) - (task.tierCaps ? BigInt(0) : spent[tier] ?? BigInt(0));
   if (BigInt(amount) > left) {
+    if (task.tierCaps) return `The amount exceeds the Tier ${tier} cap of ${usdc(String(left))}.`;
     return `The amount exceeds the ${usdc(String(left > BigInt(0) ? left : BigInt(0)))} left in this task's Tier ${tier} budget.`;
   }
 }

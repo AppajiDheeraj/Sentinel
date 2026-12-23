@@ -24,7 +24,7 @@ const acts: { id: MascotId; state: StateId }[] = [
   { id: "guardian", state: "swirl" },
 ];
 
-const paper = "#f4f4f4";
+const paper = "#000000";
 
 const screen = {
   alt: "The Sentinel dashboard asking the owner to approve an 86 USDC quote from Circuit Depot, above the 80 USDC automatic limit.",
@@ -95,8 +95,8 @@ export function Hero() {
       </h1>
       <p className="lede">Agents find offers and negotiate. Your mandate limits who gets paid, how much and until when.</p>
       <div className="hero-actions">
-        <Link href="/" className="button is-ink">
-          Open app
+        <Link href="/dashboard" className="button is-ink">
+          Get Started
         </Link>
         <a href="https://github.com/AppajiDheeraj/Sentinel/blob/main/contracts/SentinelMandate.sol" className="button is-tint">
           Read the contract

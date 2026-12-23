@@ -1,3 +1,4 @@
+import { WalletSession } from "../../dashboard/WalletSession";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { themeScript } from "../../dashboard/theme-script";
@@ -18,7 +19,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>{children}</body>
+      <body><WalletSession>{children}</WalletSession></body>
     </html>
   );
 }

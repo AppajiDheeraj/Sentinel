@@ -2,15 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-type WalletProvider = {
-  request(args: { method: string }): Promise<unknown>;
-  on?(event: "accountsChanged", listener: (value: unknown) => void): void;
-  removeListener?(event: "accountsChanged", listener: (value: unknown) => void): void;
-};
-
-function provider() {
-  return (window as Window & { ethereum?: WalletProvider }).ethereum;
-}
+import { WalletPicker } from "../../../WalletPicker";
+import type { WalletOption } from "../../../wallets";
 
 function firstAddress(accounts: unknown) {
   const address = Array.isArray(accounts) ? accounts[0] : undefined;
@@ -19,23 +12,23 @@ function firstAddress(accounts: unknown) {
 
 export function WalletConnection() {
   const [address, setAddress] = useState<string>();
+  const [selected, setSelected] = useState<WalletOption>();
+  const [choosing, setChoosing] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     if (!address) return;
-    const wallet = provider();
+    const wallet = selected?.provider;
     const accountChanged = (accounts: unknown) => setAddress(firstAddress(accounts));
     wallet?.on?.("accountsChanged", accountChanged);
     return () => wallet?.removeListener?.("accountsChanged", accountChanged);
-  }, [address]);
+  }, [address, selected]);
 
-  async function connect() {
-    const wallet = provider();
-    if (!wallet) {
-      setMessage("Open this page in a browser with an Ethereum wallet installed.");
-      return;
-    }
+  async function connect(option: WalletOption) {
+    setChoosing(false);
+    const wallet = option.provider;
+    setSelected(option);
     setPending(true);
     setMessage("");
     try {
@@ -56,13 +49,14 @@ export function WalletConnection() {
         <span className={address ? "connected" : "connection-state"}>{address ? "Connected" : "Disconnected"}</span>
       </div>
       <div className="account" aria-live="polite">
-        <span>Wallet address</span>
+        <span>{address ? selected?.name : "Wallet address"}</span>
         {address ? <code>{address}</code> : <p>Connect to view your public address.</p>}
       </div>
       {message && <p className="feedback" role="status">{message}</p>}
       {address
         ? <button className="secondary" type="button" onClick={() => setAddress(undefined)}>Disconnect from this page</button>
-        : <button type="button" disabled={pending} onClick={connect}>{pending ? "Check your wallet…" : "Connect wallet"}</button>}
+        : <button type="button" disabled={pending} onClick={() => setChoosing(true)}>{pending ? "Check your wallet…" : "Connect wallet"}</button>}
+      {choosing && <WalletPicker onSelect={connect} onCancel={() => setChoosing(false)} />}
     </section>
   );
 }

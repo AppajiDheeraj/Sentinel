@@ -1,18 +1,18 @@
 :root {
   color-scheme: dark;
-  --background: #101714;
-  --panel: #171f1b;
-  --line: #34413a;
+  --background: #000;
+  --panel: #141414;
+  --line: #303030;
   --text: #edf3ee;
-  --muted: #a7b7ad;
-  --accent: #9ceab9;
+  --muted: #aaa;
+  --accent: #a1ff62;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
   min-width: 280px;
   color: var(--text);
-  background: radial-gradient(ellipse at 50% 0%, #1c3025 0%, transparent 55%), var(--background);
+  background: var(--background);
   min-height: 100svh;
   font-family: system-ui, sans-serif;
 }
@@ -64,4 +64,4 @@ button.secondary { background: transparent; border-color: var(--line); color: va
 
 .wordmark { display: inline-flex; align-items: center; gap: .65rem; }
 .wordmark img { filter: invert(1); }
-.site-nav { display: flex; gap: 1.25rem; }
+.site-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1.25rem; }

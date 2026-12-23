@@ -13,6 +13,9 @@
     "zod": "^4.6.7"
   },
   "exports": {
+    "./registry": "./src/registry.ts",
+    "./config": "./src/config.ts",
+    "./sentinel-abi": "./src/sentinel-abi.ts",
     "./agents": "./src/agents.ts",
     "./mandate": "./src/mandate.ts",
     "./slack": "./src/slack.ts",

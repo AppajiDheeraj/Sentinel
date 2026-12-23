@@ -53,8 +53,8 @@ export function Footer() {
             <Link href="/wallet" className="button is-ink is-round">
               Wallet
             </Link>
-            <Link href="/" className="button is-coral">
-              Open app
+            <Link href="/dashboard" className="button is-coral">
+              Get Started
             </Link>
             <a href={repo} className="square" aria-label="Sentinel on GitHub">
               <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
@@ -88,8 +88,8 @@ export function Footer() {
 
       <div className="footer-bottom">
         <p className="footer-chips">
-          <span>Simulation only</span>
-          <span>0 USDC moved</span>
+          <span>Base Sepolia</span>
+          <span>Test tokens only</span>
         </p>
         <p>© 2026 Sentinel</p>
         <p className="footer-chips is-violet">

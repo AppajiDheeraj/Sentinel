@@ -1,5 +1,5 @@
 import type { View as SlackView } from "@slack/types";
-import { taskVendors } from "@sentinel/engine/sellers";
+import { registryVendors } from "@sentinel/engine/registry";
 import { randomUUID } from "node:crypto";
 import { usdc, usdcDecimal, type Task } from "@sentinel/engine/purchases";
 import {
@@ -71,7 +71,7 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
           { type: "button", action_id: "sentinel_setup", style: "primary", text: { type: "plain_text", text: "Set up a task" } },
           { type: "button", action_id: "sentinel_refresh_home", text: { type: "plain_text", text: "Refresh tasks" } },
           ...(publicUrl ? [{
-            type: "button", action_id: "sentinel_dashboard", url: publicUrl,
+            type: "button", action_id: "sentinel_dashboard", url: `${publicUrl}/dashboard`,
             text: { type: "plain_text", text: "Open dashboard" },
           }, {
             type: "button", action_id: "sentinel_wallet", url: `${publicUrl}/wallet`,
@@ -105,9 +105,9 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
         CardText(`Tasks are posted in ${slackText(channelInfo?.name ?? channel)}.`),
         TextInput({ id: "description", label: "Task description", maxLength: 150, placeholder: "Buy 10 wireless mice" }),
         alsoTier1(),
-        TextInput({ id: "tier2Budget", label: "Tier 2 budget (USDC)", initialValue: "100" }),
-        TextInput({ id: "tier1Budget", label: "Tier 1 budget (USDC), only if Tier 1 is allowed", initialValue: "80", optional: true }),
-        TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: "100" }),
+        TextInput({ id: "tier2Budget", label: "Tier 2 budget (USDC)", initialValue: "1.00" }),
+        TextInput({ id: "tier1Budget", label: "Tier 1 budget (USDC), only if Tier 1 is allowed", initialValue: "0.80", optional: true }),
+        TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: "1.00" }),
         TextInput({ id: "count", label: "Number of allowed payments", initialValue: "1" }),
         TextInput({ id: "hours", label: "Active duration (hours)", initialValue: "24" }),
         TextInput({ id: "autoPayLimit", label: "Automatic simulation limit (USDC)", optional: true }),
@@ -118,10 +118,11 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
 
   bot.onModalSubmit("sentinel_task", async (event) => {
     if (event.user.userId !== owner) return { action: "close" };
+    if (process.env.SENTINEL_LIVE_PAYMENTS === "true") return { action: "errors", errors: { description: "Create live tasks in the dashboard with your wallet." } };
     let draft: Draft;
     try {
       draft = parseDetails(formInput(event));
-      await assertBuyable(bot, { ...draft, vendors: taskVendors() });
+      await assertBuyable(bot, { ...draft, vendors: await registryVendors() });
     } catch (error) {
       if (error instanceof InputError) return { action: "errors", errors: error.errors };
       throw error;
@@ -144,7 +145,7 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
     if (!lock) return { action: "clear" };
     try {
       if (!await store.get<Draft>(key)) return { action: "clear" };
-      await publishTask(bot, channel, owner, { ...draft, vendors: taskVendors() }, "slack");
+      await publishTask(bot, channel, owner, { ...draft, vendors: await registryVendors() }, "slack");
       await store.delete(key);
       return { action: "clear" };
     } finally {
@@ -170,7 +171,7 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
           alsoTier1(task),
           TextInput({ id: "tier2Budget", label: "Tier 2 budget (USDC)", initialValue: usdcDecimal(task.tier2Budget ?? task.budget) }),
           TextInput({ id: "tier1Budget", label: "Tier 1 budget (USDC), only if Tier 1 is allowed", optional: true,
-            initialValue: task.trustedOnly ? "80" : usdcDecimal(task.tier1Budget ?? task.budget) }),
+            initialValue: task.trustedOnly ? "0.80" : usdcDecimal(task.tier1Budget ?? task.budget) }),
           TextInput({ id: "cap", label: "Maximum per payment (USDC)", initialValue: usdcDecimal(task.cap) }),
           TextInput({ id: "count", label: "Allowed payments", initialValue: String(task.count) }),
           TextInput({ id: "hours", label: "Reset duration (hours)", optional: true, placeholder: "Leave blank to keep current expiry" }),
@@ -188,7 +189,8 @@ export function registerSetup(bot: Bot, owner: string, channel: string) {
     const id = event.privateMetadata;
     if (event.user.userId !== owner || !taskInChannel(id)) return { action: "close" };
     try {
-      await updateTask(bot, id, owner, task => ({ ...task, ...patchTaskDetails(task, formInput(event)), vendors: taskVendors() }), "slack");
+      const vendors = await registryVendors();
+      await updateTask(bot, id, owner, task => ({ ...task, ...patchTaskDetails(task, formInput(event)), vendors }), "slack");
     } catch (error) {
       if (error instanceof InputError) return { action: "errors", errors: error.errors };
       throw error;
