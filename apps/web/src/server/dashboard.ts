@@ -38,15 +38,29 @@ export class DashboardError extends Error {
   }
 }
 
+export async function requireOwner() {
+  if (!await isOwner()) throw new DashboardError("Sign in to the Sentinel dashboard.", 401);
+}
+
 /** Resolve the owner's Slack-backed task store for an API request, or throw a response-ready error. */
 export async function dashboard() {
-  if (!await isOwner()) throw new DashboardError("Sign in to the Sentinel dashboard.", 401);
+  await requireOwner();
   const { sentinelSlack } = await import("./slack");
   const { SLACK_OWNER_USER_ID: owner, SLACK_CHANNEL_ID: channel } = process.env;
   if (!sentinelSlack || !owner || !channel) {
     throw new DashboardError("Connect Slack and Redis to use the dashboard. See the README setup steps.", 503);
   }
-  await sentinelSlack.initialize();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      sentinelSlack.initialize(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new DashboardError("Task storage timed out. Check Redis and Slack.", 503)), 10_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   return { bot: sentinelSlack, owner, channel };
 }
 

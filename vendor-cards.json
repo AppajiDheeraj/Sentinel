@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Vendor 1",
+    "wallet": "0x1996144d2b08A36eBD7d060c605EdB3bb49761CB",
+    "message": "Sentinel vendor \"Vendor 1\" receives payments at 0x1996144d2b08A36eBD7d060c605EdB3bb49761CB on chain 84532",
+    "signature": "0x66efd6dba618bcb3e60ce2dbfd0adffb90627587b22a320630e991b097e816ac2a556c9384f214f1527be2fb5e63891c4f71c7ab3fd48c97f344899a5a9ee10f1b"
+  },
+  {
+    "name": "Vendor 2",
+    "wallet": "0x1b038E64Da6086e3B01f47FD7B050Ba1F40280b9",
+    "message": "Sentinel vendor \"Vendor 2\" receives payments at 0x1b038E64Da6086e3B01f47FD7B050Ba1F40280b9 on chain 84532",
+    "signature": "0x7aa9f766db4802ebfb618d2d0d6e6a1c86953ef684af011a4c123b7ff9b9c9ab2af3886adbd42eb7c88a913880535c356b4a2116e78ced9c019c15ab71a620d21c"
+  },
+  {
+    "name": "Vendor 3",
+    "wallet": "0xDa4ccB1204675ac1158062E7705c1B58BEedDe6b",
+    "message": "Sentinel vendor \"Vendor 3\" receives payments at 0xDa4ccB1204675ac1158062E7705c1B58BEedDe6b on chain 84532",
+    "signature": "0x61b712cec79fce9cda71e5195a0726dedb0f4615b88f48d8838fceb7deacf27037658d19dc0a1d0aaa837f81da564a9f38aa28fb16f3580cf0cabc634c2806ed1c"
+  },
+  {
+    "name": "Vendor 4",
+    "wallet": "0x30a03F7F96921A460187FDB29a4Ba38Fb47d119f",
+    "message": "Sentinel vendor \"Vendor 4\" receives payments at 0x30a03F7F96921A460187FDB29a4Ba38Fb47d119f on chain 84532",
+    "signature": "0x1b4cbce8978dfbfcfd9b1cac885c6aac4f191001e11a7239614b812a2d48a8a952d7ae91cb97577758ebe50d3b201487e8f79686c69371f0ba54669617c5a3081c"
+  }
+]

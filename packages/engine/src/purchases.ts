@@ -8,6 +8,9 @@ export type Task = {
   expiresAt: number;
   vendors: { name: string; wallet: `0x${string}` }[];
   mandateId?: string;
+  tierCaps?: boolean;
+  buyer?: string;
+  creationHash?: string;
   autoPayLimit?: string;
   trustedOnly?: boolean;
   tier2Budget?: string;

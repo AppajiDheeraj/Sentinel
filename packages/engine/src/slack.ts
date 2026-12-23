@@ -9,7 +9,7 @@ import { products, sellers, type Exchange, type Offer } from "./sellers";
 export type ThreadState = { task?: Task; runId?: string; messageId?: string };
 export type AgentName = "Planner" | "Scout" | "Negotiator" | "Guardian" | "Verifier";
 export type AgentNote = { agent: AgentName; text: string };
-export type RunStatus = "working" | "plan" | "approval" | "passed" | "rejected" | "outside" | "declined" | "expired" | "unavailable" | "authorization";
+export type RunStatus = "paid" | "working" | "plan" | "approval" | "passed" | "rejected" | "outside" | "declined" | "expired" | "unavailable" | "authorization";
 // One record per run, keyed by its Slack report message. Slack Home and the web dashboard both read it.
 export type TaskProgress = {
   title: string;
@@ -48,13 +48,13 @@ export function taskCard(task: Task, owner: string) {
     children: [
       CardText(slackText(task.description)),
       taskLimits(task, "Active until", `<!date^${expires}^{date_short_pretty} at {time}|${fallback}>`),
-      CardText(task.trustedOnly
+      CardText(task.tierCaps ? `Per payment: Tier 2 ${usdc(task.tier2Budget!)} / Tier 1 ${usdc(task.tier1Budget!)}` : task.trustedOnly
         ? `*Buying from Tier 2 vendors only*\nTier 2 budget: ${usdc(task.tier2Budget ?? task.budget)}`
         : `*Buying from Tier 2 and Tier 1 vendors*\nTier 2 budget: ${usdc(task.tier2Budget ?? task.budget)} · Tier 1 budget: ${usdc(task.tier1Budget ?? task.budget)}`),
-      CardText(task.autoPayLimit ? `Automatic simulation limit: ${usdc(task.autoPayLimit)}.` : "Owner approval is required for eligible offers."),
+      CardText(task.autoPayLimit ? `Automatic limit: ${usdc(task.autoPayLimit)}.` : "Owner approval is required for eligible offers."),
       CardText("Use this thread to check purchase status."),
       Actions([
-        Button({ id: "sentinel_edit_task", label: "Edit task", visibleTo: [owner] }),
+        ...(task.tierCaps ? [] : [Button({ id: "sentinel_edit_task", label: "Edit task", visibleTo: [owner] })]),
         Button({ id: "sentinel_delete_task", label: "Delete task", style: "danger", visibleTo: [owner] }),
       ]),
     ],
@@ -67,7 +67,7 @@ export function reviewCard(title: string, summary: string, proposal?: PaymentQuo
     children: [
       ...(proposal ? [Fields([
         Field({ label: "Quote amount", value: usdc(proposal.amount) }),
-        Field({ label: "Mode", value: "Simulation" }),
+        Field({ label: "Mode", value: process.env.SENTINEL_LIVE_PAYMENTS === "true" ? "Base Sepolia" : "Simulation" }),
       ])] : []),
       CardText(slackText(summary).slice(0, 2600)),
       ...(link ? [Actions([LinkButton({ url: link.url, label: link.label, style: "primary",
@@ -139,7 +139,7 @@ export async function requestSlackApproval(
         Field({ label: "Quote amount", value: usdc(quote.amount) }),
       ]),
       Section([CardText(`*Receiving wallet*\n\`${quote.payee}\`\n\n*Why Sentinel is asking*\n${slackText(reason)}`)]),
-      CardText("Approving runs a contract simulation."),
+      CardText(task.buyer ? "Approval sends test USDC on Base Sepolia." : "Approving runs a contract simulation."),
       Actions([
         Button({ id: "sentinel_approve", value: token, style: "primary", label: `Approve ${usdc(quote.amount)}` }),
         Button({ id: "sentinel_decline", value: token, style: "danger", label: "Reject" }),

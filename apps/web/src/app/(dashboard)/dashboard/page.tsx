@@ -1,6 +1,6 @@
-import { Dashboard } from "../../dashboard/Dashboard";
-import { Login } from "../../dashboard/Login";
-import { dashboardConfigured, isOwner } from "../../server/dashboard";
+import { Dashboard } from "../../../dashboard/Dashboard";
+import { Login } from "../../../dashboard/Login";
+import { dashboardConfigured, isOwner } from "../../../server/dashboard";
 
 export const dynamic = "force-dynamic";
 

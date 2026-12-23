@@ -1,6 +1,7 @@
-import { requestOrigin, agentCard } from "../../../../../../server/a2a";
+import { available, requestOrigin, agentCard } from "../../../../../../server/a2a";
 
 export async function GET(request: Request, { params }: { params: Promise<{ agent: string }> }) {
-  const card = agentCard((await params).agent, requestOrigin(request));
-  return card ? Response.json(card) : new Response(null, { status: 404 });
+  const { agent } = await params;
+  const card = agentCard(agent, requestOrigin(request));
+  return card && await available(agent) ? Response.json(card) : new Response(null, { status: 404 });
 }

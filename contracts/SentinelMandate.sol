@@ -220,7 +220,7 @@ contract SentinelMandate is ReentrancyGuard {
         if (s == Status.Paused) return (Reason.Paused, 0);
         if (s != Status.Active) return (Reason.Ended, 0);
         if (block.timestamp >= m.expiresAt) return (Reason.Expired, 0);
-        if (to == m.agent || to == m.owner) return (Reason.VendorNotEligible, 0);
+        if (to == m.agent || to == m.owner || to == address(this)) return (Reason.VendorNotEligible, 0);
         uint8 tier = registry.tierOf(to);
         if (tier == 0) return (Reason.VendorNotEligible, 0);
         uint256 cap = tier == 1 ? m.tier1Cap : m.tier2Cap;

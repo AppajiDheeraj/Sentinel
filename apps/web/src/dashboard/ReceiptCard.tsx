@@ -1,7 +1,8 @@
 "use client";
 
 // NFT receipt card and review. Layout and look live here and under ".receipt" in dashboard.css.
-import { Loader, RotateCw, Star, TrendingDown } from "lucide-react";
+import { PaymentCard } from "./PaymentCard";
+import { Loader, RotateCw, Star } from "lucide-react";
 import { useState } from "react";
 import { sellers } from "@sentinel/engine/sellers";
 import { TIERS, type Tier } from "@sentinel/engine/trust";
@@ -20,6 +21,8 @@ export function ReceiptCard({ receipt, tier, busy, onAction }: {
   const vendor = sellers.find((entry) => entry.id === receipt.sellerId)?.name ?? receipt.sellerId;
   const minted = receipt.mint === "minted";
   const [flipped, setFlipped] = useState(false);
+
+  if (receipt.payment) return <PaymentCard receipt={receipt} vendor={vendor} />;
 
   // Tilt towards the pointer. CSS ignores the variables when motion is reduced.
   const tilt = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -68,8 +71,6 @@ export function ReceiptCard({ receipt, tier, busy, onAction }: {
       <ReviewForm receipt={receipt} vendor={vendor} busy={busy} onAction={onAction} />
       <div className="receipt-foot">
         {tier !== undefined && <span className={`status-pill ${TIERS[tier].tone}`}>Now {TIERS[tier].label}</span>}
-        {receipt.demoted ? <span className="tile-text muted">You demoted this vendor.</span>
-          : <button className="btn ghost sm" disabled={busy || tier === 0} onClick={() => onAction("demote")}><TrendingDown size={13} /> Demote {vendor}</button>}
       </div>
     </div>
   );

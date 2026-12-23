@@ -1,9 +1,11 @@
+import cards from "../../../vendor-cards.json" with { type: "json" };
+
 // Four fixed demo vendors. The design allows many; these are provided automatically and cannot be edited.
 export const sellers = [
-  { id: "vendor-1", name: "Vendor 1", walletLabel: "Wallet 1", wallet: "0x1111111111111111111111111111111111111111" },
-  { id: "vendor-2", name: "Vendor 2", walletLabel: "Wallet 2", wallet: "0x2222222222222222222222222222222222222222" },
-  { id: "vendor-3", name: "Vendor 3", walletLabel: "Wallet 3", wallet: "0x3333333333333333333333333333333333333333" },
-  { id: "vendor-4", name: "Vendor 4", walletLabel: "Wallet 4", wallet: "0x5555555555555555555555555555555555555555" },
+  { id: "vendor-1", name: "Vendor 1", walletLabel: "Wallet 1", wallet: cards[0].wallet.toLowerCase() as `0x${string}` },
+  { id: "vendor-2", name: "Vendor 2", walletLabel: "Wallet 2", wallet: cards[1].wallet.toLowerCase() as `0x${string}` },
+  { id: "vendor-3", name: "Vendor 3", walletLabel: "Wallet 3", wallet: cards[2].wallet.toLowerCase() as `0x${string}` },
+  { id: "vendor-4", name: "Vendor 4", walletLabel: "Wallet 4", wallet: cards[3].wallet.toLowerCase() as `0x${string}` },
 ] as const;
 
 /** Every task uses all four vendors. Trust tiers decide which of them can receive an order. */

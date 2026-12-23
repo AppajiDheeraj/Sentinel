@@ -1,19 +1,23 @@
 "use client";
 
+import { WalletPicker } from "../WalletPicker";
+import { useWalletSession } from "./WalletSession";
 import { Loader } from "lucide-react";
-import { useId, useState } from "react";
+import { connect, createMandate, scan, settings, walletError } from "./chain";
+import { sellers } from "@sentinel/engine/sellers";
+import { useEffect, useId, useState } from "react";
 import { ApiError, usdcInput, type TaskDetail, type TaskInput, type VendorRecord } from "./api";
 
-type TextKey = Exclude<keyof TaskInput, "trustedOnly">;
+type TextKey = Exclude<keyof TaskInput, "trustedOnly" | "creationHash">;
 type Values = Record<TextKey, string> & { trustedOnly: boolean };
 
 function initial(task?: TaskDetail["task"]): Values {
-  if (!task) return { description: "", tier2Budget: "100", tier1Budget: "80", cap: "100", count: "1", hours: "24", mandateId: "", autoPayLimit: "", trustedOnly: false };
+  if (!task) return { budget: "1.00", description: "", tier2Budget: "1.00", tier1Budget: "0.80", cap: "1.00", count: "1", hours: "24", mandateId: "", autoPayLimit: "", trustedOnly: false };
   return {
-    description: task.description, cap: usdcInput(task.cap), count: String(task.count), hours: "",
+    budget: usdcInput(task.budget), description: task.description, cap: usdcInput(task.cap), count: String(task.count), hours: "",
     mandateId: task.mandateId ?? "", autoPayLimit: task.autoPayLimit ? usdcInput(task.autoPayLimit) : "",
     trustedOnly: !!task.trustedOnly, tier2Budget: usdcInput(task.tier2Budget ?? task.budget),
-    tier1Budget: task.trustedOnly ? "80" : usdcInput(task.tier1Budget ?? task.budget),
+    tier1Budget: task.trustedOnly ? "0.80" : usdcInput(task.tier1Budget ?? task.budget),
   };
 }
 
@@ -25,7 +29,15 @@ export function TaskForm({ task, vendors, onSubmit, onCancel }: { task?: TaskDet
   const [saving, setSaving] = useState(false);
   const uid = useId();
   const editing = !!task;
-  const noTrusted = values.trustedOnly && vendors.length > 0 && !vendors.some((vendor) => vendor.tier === 2);
+  const [live, setLive] = useState<boolean>();
+  const [owner, setOwner] = useWalletSession();
+  const [choosing, setChoosing] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [network, setNetwork] = useState(owner ? owner.account + " / Base Sepolia (84532)" : "");
+  const [hash, setHash] = useState("");
+  const [created, setCreated] = useState<TaskInput>();
+  useEffect(() => { settings().then(c => setLive(c.live)).catch(e => setFailure(walletError(e))); }, []);
+  const noTrusted = (values.trustedOnly || !Number(values.tier1Budget)) && vendors.length > 0 && !vendors.some((vendor) => vendor.tier === 2);
 
   const set = (key: TextKey) => (e: React.ChangeEvent<HTMLInputElement>) => setValues((v) => ({ ...v, [key]: e.target.value }));
 
@@ -35,10 +47,17 @@ export function TaskForm({ task, vendors, onSubmit, onCancel }: { task?: TaskDet
     setErrors({});
     setFailure(null);
     try {
-      await onSubmit(values);
+      if (editing) {
+        const { budget, ...legacy } = values;
+        await onSubmit(legacy);
+      } else {
+        const input = created ?? (live ? await createMandate(values, owner!.account, owner!.provider, setHash) : values);
+        if (live) setCreated(input);
+        await onSubmit(input);
+      }
     } catch (error) {
       if (error instanceof ApiError && error.errors) setErrors(error.errors);
-      else setFailure(error instanceof Error ? error.message : "Something went wrong. Try again.");
+      else setFailure(walletError(error));
     } finally {
       setSaving(false);
     }
@@ -47,36 +66,55 @@ export function TaskForm({ task, vendors, onSubmit, onCancel }: { task?: TaskDet
   const field = (key: TextKey, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => (
     <label className="field">
       <span className="field-label">{label}</span>
-      <input value={values[key]} onChange={set(key)} aria-invalid={!!errors[key] || undefined} aria-describedby={errors[key] || hint ? `${uid}-${key}` : undefined} {...props} />
+      <input disabled={saving || !!created} value={values[key]} onChange={set(key)} aria-invalid={!!errors[key] || undefined} aria-describedby={errors[key] || hint ? `${uid}-${key}` : undefined} {...props} />
       {errors[key] ? <span className="field-error" id={`${uid}-${key}`}>{errors[key]}</span> : hint && <span className="field-hint" id={`${uid}-${key}`}>{hint}</span>}
     </label>
   );
 
   return (
     <form className="task-form" onSubmit={submit} noValidate>
+      {!editing && <>
+        <button type="button" className="btn secondary" disabled={saving || connecting || !!created} onClick={() => setChoosing(true)}>
+          {connecting ? "Check your wallet" : owner ? "Change wallet" : "Connect wallet"}
+        </button>
+        {choosing && <WalletPicker onCancel={() => setChoosing(false)} onSelect={option => {
+          setChoosing(false);
+          setConnecting(true);
+          setOwner(undefined);
+          setNetwork("");
+          setFailure(null);
+          connect(option.provider, setNetwork).then(({ account }) => setOwner({ ...option, account }))
+            .catch(e => setFailure(walletError(e))).finally(() => setConnecting(false));
+        }} />}
+        <span role="status" style={{ overflowWrap: "anywhere" }}>{owner && owner.name + " / "}{(owner || connecting) && network}</span>
+        {hash && <a href={scan + hash} target="_blank" rel="noreferrer">View transaction on BaseScan</a>}
+        {vendors.filter(v => v.tier === 2 || (!values.trustedOnly && Number(values.tier1Budget) > 0)).map(v =>
+          <span className="status-pill neutral" key={v.id}>{sellers.find(s => s.id === v.id)?.name} / Tier {v.tier}</span>)}
+        {field("budget", "Total budget (USDC)", { inputMode: "decimal" })}
+      </>}
       {field("description", "Task", { maxLength: 150, placeholder: "Buy 10 wireless mice", required: true, autoFocus: !editing })}
       <label className="check">
-        <input type="checkbox" checked={!values.trustedOnly} onChange={(e) => setValues((v) => ({ ...v, trustedOnly: !e.target.checked }))} />
+        <input disabled={saving || !!created} type="checkbox" checked={!values.trustedOnly} onChange={(e) => setValues((v) => ({ ...v, trustedOnly: !e.target.checked }))} />
         Also buy from Tier 1 vendors
       </label>
       {(noTrusted || errors.trustedOnly) && <span className="field-error" role="alert">{errors.trustedOnly ?? "No vendor is Tier 2 yet. Vendors earn it from good reviews, so tick Tier 1 for now."}</span>}
       <div className="field-row">
-        {field("tier2Budget", "Tier 2 budget (USDC)", { inputMode: "decimal", required: true })}
-        {!values.trustedOnly && field("tier1Budget", "Tier 1 budget (USDC)", { inputMode: "decimal", required: true })}
+        {field("tier2Budget", "Tier 2 cap (USDC)", { inputMode: "decimal", required: true })}
+        {!values.trustedOnly && field("tier1Budget", "Tier 1 cap (0 disables)", { inputMode: "decimal", required: true })}
       </div>
-      <span className="field-hint">{values.trustedOnly ? "Only trusted vendors can receive an order." : "Tier 2 vendors are preferred. Tier 1 is unproven, so keep its budget smaller. Tier 0 never receives an order."}</span>
-      {field("cap", "Max per payment", { inputMode: "decimal", required: true })}
+      <span className="field-hint">{values.trustedOnly ? "Only trusted vendors can receive an order." : "Tier 2 vendors are preferred. Tier 1 is unproven, so consider a lower cap. Tier 0 never receives an order."}</span>
+      {editing && field("cap", "Max per payment", { inputMode: "decimal", required: true })}
       <div className="field-row">
         {field("count", "Allowed payments", { inputMode: "numeric", required: true })}
         {field("hours", editing ? "Reset duration (hours)" : "Active for (hours)", { inputMode: "numeric", required: !editing, placeholder: editing ? "Keep" : undefined })}
       </div>
-      {field("autoPayLimit", "Automatic simulation limit (USDC)", { inputMode: "decimal", placeholder: "Optional" }, "Quotes up to this amount can be simulated automatically. Leave blank to review every quote.")}
-      {field("mandateId", "Testnet mandate ID", { inputMode: "numeric", placeholder: "Optional" }, "Uses the server default when blank. The contract enforces the on-chain mandate either way.")}
+      {field("autoPayLimit", "Automatic payment limit (USDC)", { inputMode: "decimal", placeholder: "Optional" }, live ? "Leave blank to review each payment. Otherwise eligible offers up to this amount pay automatically." : "When blank, a simulation limit in the task description applies.")}
+      {!live && field("mandateId", "Testnet mandate ID", { inputMode: "numeric", placeholder: "Optional" }, "Uses the server default when blank. The contract enforces the on-chain mandate either way.")}
 
       {failure && <div className="form-failure" role="alert">{failure}</div>}
       <div className="form-actions">
-        <button className="btn primary" type="submit" disabled={saving || noTrusted}>
-          {saving && <Loader size={14} className="spin" />} {editing ? "Save changes" : "Create task"}
+        <button className="btn primary" type="submit" disabled={saving || noTrusted || live === undefined || (!editing && (!vendors.length || (live && !owner)))}>
+          {saving && <Loader size={14} className="spin" />} {editing ? "Save changes" : created ? "Retry saving task" : live ? "Create task on-chain" : "Create task (simulation)"}
         </button>
         {onCancel && <button className="btn ghost" type="button" onClick={onCancel}>Cancel</button>}
       </div>

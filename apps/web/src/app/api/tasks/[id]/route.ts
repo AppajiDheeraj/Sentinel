@@ -1,4 +1,4 @@
-import { taskVendors } from "@sentinel/engine/sellers";
+import { registryVendors } from "@sentinel/engine/registry";
 import { api, dashboard, DashboardError, threadId } from "../../../../server/dashboard";
 import { patchTaskDetails, type TaskInput } from "../../../../server/task-input";
 import { readTask, updateTask } from "../../../../server/tasks";
@@ -20,7 +20,8 @@ export async function PATCH(request: Request, { params }: Context) {
     const id = threadId((await params).id, channel);
     const input = await request.json() as TaskInput;
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new DashboardError("Send task fields as a JSON object.", 422);
-    const result = await updateTask(bot, id, owner, task => ({ ...task, ...patchTaskDetails(task, input), vendors: taskVendors() }));
+    const vendors = await registryVendors();
+    const result = await updateTask(bot, id, owner, task => ({ ...task, ...patchTaskDetails(task, input), vendors }));
     if (!result) throw new DashboardError("Task not found.", 404);
     return result;
   }, request);
