@@ -1,3 +1,4 @@
+import { activeSellers, proofFor, proofUri } from "@sentinel/engine/registry";
 import { randomUUID } from "node:crypto";
 import { Role, type AgentCard, type Message } from "@a2a-js/sdk";
 import { UnsupportedOperationError } from "@a2a-js/sdk/errors";
@@ -37,7 +38,7 @@ const roles = {
   scout: ["Scout", "Finds selected suppliers for the requested item."],
   negotiator: ["Negotiator", "Requests quotes and counters over A2A, then compares the offers."],
   guardian: ["Guardian", "Checks the offer recipient and the task's spending limits."],
-  verifier: ["Verifier", "Reports the contract simulation outcome and funds moved."],
+  verifier: ["Verifier", "Reports the contract outcome and funds moved."],
 } as const;
 const sellerSkills = [
   { id: "catalog", name: "Browse catalog", description: "List products, availability and delivery estimates." },
@@ -48,6 +49,10 @@ export const cardPath = (id: string) => `${agentPath(id)}/.well-known/agent-card
 /** Static bloub mascots in public/agents, generated from the dashboard's renderer. Sentinel uses its brand mark. */
 export const iconPath = (id: string) => id === "sentinel" ? "/sentinel-cloud.png" : `/agents/${id}.svg`;
 export const agentIds = [...Object.keys(roles), ...sellers.map(seller => seller.id)];
+
+export async function available(id: string) {
+  return Object.hasOwn(roles, id) || (await activeSellers()).some(seller => seller.id === id);
+}
 
 export function requestOrigin(request: Request) {
   const url = new URL(request.url);
@@ -65,7 +70,7 @@ export function agentCard(id: string, origin: string): AgentCard | undefined {
     name: seller?.name ?? role![0], description,
     iconUrl: new URL(iconPath(id), origin).href,
     supportedInterfaces: [{ url: new URL(agentPath(id), origin).href, protocolBinding: "JSONRPC", protocolVersion: "1.0", tenant: "" }],
-    provider: undefined, version: "1.0.0", capabilities: undefined,
+    provider: undefined, version: "1.0.0", capabilities: seller ? { streaming: false, pushNotifications: false, extensions: [{ uri: proofUri, description: "Signed payment wallet", required: false, params: { ...proofFor(seller.name) } }] } : undefined,
     defaultInputModes: [json], defaultOutputModes: [json], securitySchemes: {}, securityRequirements: [], signatures: [],
     skills: (seller ? sellerSkills : [{ id: "describe", name: "Describe purchasing role", description }]).map(skill => ({
       ...skill, tags: ["purchasing"], examples: [],
@@ -74,28 +79,29 @@ export function agentCard(id: string, origin: string): AgentCard | undefined {
   };
 }
 
+// Catalog prices are per item in six-decimal USDC base units.
 type Listing = { stock: number; hours: number; list: number; volume: number; floor: number };
 const catalogs: Record<SellerId, Partial<Record<Product, Listing>>> = {
   "vendor-1": {
-    "wireless-mouse": { stock: 30, hours: 24, list: 840, volume: 760, floor: 735 },
-    "usb-c-hub": { stock: 18, hours: 30, list: 1950, volume: 1750, floor: 1700 },
+    "wireless-mouse": { stock: 30, hours: 24, list: 84_000, volume: 76_000, floor: 73_500 },
+    "usb-c-hub": { stock: 18, hours: 30, list: 195_000, volume: 175_000, floor: 170_000 },
   },
   "vendor-2": {
-    "wireless-mouse": { stock: 24, hours: 36, list: 940, volume: 860, floor: 840 },
-    "mechanical-keyboard": { stock: 16, hours: 48, list: 3900, volume: 3600, floor: 3400 },
+    "wireless-mouse": { stock: 24, hours: 36, list: 94_000, volume: 86_000, floor: 84_000 },
+    "mechanical-keyboard": { stock: 16, hours: 48, list: 390_000, volume: 360_000, floor: 340_000 },
   },
   "vendor-3": {
-    "wireless-mouse": { stock: 50, hours: 12, list: 600, volume: 600, floor: 575 },
+    "wireless-mouse": { stock: 50, hours: 12, list: 60_000, volume: 60_000, floor: 57_500 },
   },
   "vendor-4": {
-    "wireless-mouse": { stock: 40, hours: 30, list: 900, volume: 820, floor: 800 },
-    "usb-c-hub": { stock: 25, hours: 24, list: 2000, volume: 1820, floor: 1750 },
-    "mechanical-keyboard": { stock: 10, hours: 36, list: 4000, volume: 3700, floor: 3500 },
+    "wireless-mouse": { stock: 40, hours: 30, list: 90_000, volume: 82_000, floor: 80_000 },
+    "usb-c-hub": { stock: 25, hours: 24, list: 200_000, volume: 182_000, floor: 175_000 },
+    "mechanical-keyboard": { stock: 10, hours: 36, list: 400_000, volume: 370_000, floor: 350_000 },
   },
 };
 export const invalidDemoPayee = "0x4444444444444444444444444444444444444444";
 const decline = (reason: string) => ({ kind: "declined", reason });
-const unitTotal = (cents: number, units: number) => BigInt(cents * units * 10_000);
+const unitTotal = (price: number, quantity: number) => BigInt(price) * BigInt(quantity);
 
 function sell(id: SellerId, data: unknown) {
   const parsed = requestSchema.safeParse(data);

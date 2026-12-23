@@ -1,8 +1,7 @@
 "use client";
 
-import { ArrowRightLeft, Check, ChevronDown, CircleSlash, Clock, Loader, ShieldCheck, ShieldX, TrendingDown, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronDown, CircleSlash, Clock, Loader, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { TIERS } from "@sentinel/engine/trust";
 import { products, sellers, type Exchange } from "@sentinel/engine/sellers";
 import type { AgentNote, TaskProgress } from "@sentinel/engine/slack";
 import { AgentAvatar, FaceStack } from "./Avatar";
@@ -12,13 +11,12 @@ import { agentId, CREW, participant, type MascotId } from "./crew";
 import { Inline } from "./inline";
 
 type Entry = TaskDetail["log"][number];
-/** What the chat needs to show an order's NFT, review and demote controls. */
+/** What the chat needs to show an order's NFT, review controls. */
 export type Orders = {
   receipts: Receipt[];
   vendors: VendorRecord[];
   busy: string | null;
   onReceipt: (id: string, change: ReceiptAction) => void;
-  onDemote: (sellerId: string, runId: string) => void;
 };
 type Props = { detail: TaskDetail; awaiting: boolean; deciding: string | null; onDecide: (runId: string, approve: boolean) => void; orders: Orders };
 
@@ -118,6 +116,7 @@ function PlanReply({ run, showAvatar }: { run: TaskProgress; showAvatar: boolean
 const PILL: Record<string, { tone: string; label: string; icon: React.ReactNode }> = {
   authorization: { tone: "warn", label: "On-chain authorization required", icon: <Clock size={13} /> },
   approval: { tone: "warn", label: "Approval needed", icon: <Loader size={13} className="spin" /> },
+  paid: { tone: "success", label: "Paid", icon: <ShieldCheck size={13} /> },
   passed: { tone: "success", label: "Simulation passed", icon: <ShieldCheck size={13} /> },
   rejected: { tone: "danger", label: "Contract refused", icon: <ShieldX size={13} /> },
   outside: { tone: "danger", label: "Outside task limits", icon: <TriangleAlert size={13} /> },
@@ -170,7 +169,7 @@ function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: 
               </div>
             )}
             <div className="approval-foot">
-              {rest.length ? rest.join(" ") : pending ? "Approving runs a contract simulation. The mandate contract can still refuse it." : "Simulation only. No USDC moved."}
+              {rest.length ? rest.join(" ") : task.buyer ? pending ? "Approval sends test USDC on Base Sepolia." : "Base Sepolia" : pending ? "Approving runs a contract simulation. The mandate contract can still refuse it." : "Simulation only. No USDC moved."}
             </div>
             {pending && (
               <div className="approval-actions">
@@ -189,7 +188,6 @@ function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: 
   );
 }
 
-/** An approved order shows its NFT and review; an order that ends without one offers a demotion. */
 function OrderOutcome({ run, runId, orders }: { run: TaskProgress; runId: string; orders: Orders }) {
   const receipt = orders.receipts.find((r) => r.id === runId);
   const sellerId = receipt?.sellerId ?? run.offer?.sellerId;
@@ -197,20 +195,7 @@ function OrderOutcome({ run, runId, orders }: { run: TaskProgress; runId: string
   if (receipt) {
     return <ReceiptCard receipt={receipt} tier={vendor?.tier} busy={orders.busy === runId} onAction={(change) => orders.onReceipt(runId, change)} />;
   }
-  // Still open, or an order that went through: nothing to judge yet.
-  if (!vendor || run.status === "approval" || run.status === "authorization" || run.status === "passed") return null;
-  const name = sellers.find((s) => s.id === vendor.id)?.name;
-  const done = vendor.history.some((event) => event.ref === runId);
-  return (
-    <div className="card no-nft">
-      <span className="tile-text">No NFT for this order.</span>
-      <span className={`status-pill ${TIERS[vendor.tier].tone}`}>{TIERS[vendor.tier].label}</span>
-      {done ? <span className="tile-text muted">You demoted {name}.</span>
-        : <button className="btn secondary sm" disabled={orders.busy === runId || vendor.tier === 0} onClick={() => orders.onDemote(vendor.id, runId)}>
-            <TrendingDown size={13} /> Demote {name}
-          </button>}
-    </div>
-  );
+  return null;
 }
 
 /** What happened behind a reply: recorded A2A messages and the crew's own assessments, each folded by default. */

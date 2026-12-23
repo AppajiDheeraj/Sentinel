@@ -1,3 +1,4 @@
+import { activeSellers, verifyCard, proofUri } from "@sentinel/engine/registry";
 import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
 import { dollars, type Task } from "@sentinel/engine/purchases";
 import { tierBudget, type Spent, type Tiers } from "@sentinel/engine/trust";
@@ -39,7 +40,8 @@ export function requestedAutoLimit(description: string) {
 export async function negotiatePurchase(task: Task, origin: string, tiers: Tiers, spent: Spent = {}, now = Date.now()) {
   const purchase = planRequest(task.description, now);
   // Tier 0 is never contacted; Tier 1 only when the task allows it.
-  const selected = approvedSellers(task.vendors).filter(seller => tierBudget(task, tiers[seller.id]) > BigInt(0));
+  const registry = await activeSellers(true);
+  const selected = approvedSellers(task.vendors).filter(seller => registry.some(v => v.id === seller.id && v.tier === tiers[seller.id] && tierBudget(task, v.tier) > BigInt(0)));
   const cardResolver = new DefaultAgentCardResolver({ fetchImpl: boundedFetch });
   const factory = new ClientFactory({
     cardResolver,
@@ -54,6 +56,9 @@ export async function negotiatePurchase(task: Task, origin: string, tiers: Tiers
   for (const seller of selected) {
     try {
       const card = await cardResolver.resolve(origin, cardPath(seller.id));
+      const vendor = registry.find(v => v.id === seller.id)!;
+      const proof = card.capabilities?.extensions.find(ext => ext.uri === proofUri)?.params;
+      if (!await verifyCard(seller.name, vendor.wallet, proof)) throw new Error("Invalid wallet proof.");
       const advertised = card.supportedInterfaces.find(binding => binding.protocolBinding === "JSONRPC" && binding.protocolVersion === "1.0");
       if (!advertised || new URL(advertised.url).pathname !== agentPath(seller.id) || card.name !== seller.name) {
         throw new Error("Unexpected seller Agent Card.");
@@ -88,11 +93,11 @@ export async function negotiatePurchase(task: Task, origin: string, tiers: Tiers
         continue;
       }
       const tier = tiers[seller.id];
-      if (BigInt(offer.amount) > tierBudget(task, tier) - (spent[tier] ?? BigInt(0))) {
+      if (BigInt(offer.amount) > tierBudget(task, tier) - (task.tierCaps ? BigInt(0) : spent[tier] ?? BigInt(0))) {
         await send({ kind: "walk-away", offer }, `This exceeds what is left in the Tier ${tier} budget.`);
         continue;
       }
-      offers.push(offer);
+      offers.push({ ...offer, payee: vendor.wallet.toLowerCase() as Offer["payee"] });
       finalize.set(offer.id, async candidate => {
         const reply = await send({ kind: "accept", offer: candidate }, "These commercial terms are our best eligible option.");
         return reply.kind === "accepted" && !!reply.offer &&
@@ -120,4 +125,4 @@ function matches(offer: Offer | undefined, request: Purchase, sellerId: SellerId
 }
 
 const boundedFetch: typeof fetch = (input, init) =>
-  fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(5_000) });
+  fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(20_000) });

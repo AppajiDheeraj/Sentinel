@@ -63,15 +63,35 @@ export function Dashboard() {
     setError(e instanceof Error ? e.message : "Something went wrong.");
   }, []);
 
+  const [vendorError, setVendorError] = useState("");
+  const [receiptError, setReceiptError] = useState("");
+  const [loadingVendors, setLoadingVendors] = useState(true);
   const loadOrders = useCallback(async () => {
-    const [{ vendors }, { receipts }] = await Promise.all([api.vendors(), api.receipts()]);
-    setVendors(vendors);
-    setReceipts(receipts);
+    await Promise.all([
+      api.vendors().then(({ vendors }) => {
+        setVendors(vendors);
+        setVendorError("");
+      }).catch(e => {
+        setVendors([]);
+        setVendorError(e.message || "Could not load vendors.");
+      }).finally(() => setLoadingVendors(false)),
+      api.receipts().then(({ receipts }) => {
+        setReceipts(receipts);
+        setReceiptError("");
+      }).catch(e => setReceiptError(e.message || "Could not load receipts.")),
+    ]);
   }, []);
+
+  useEffect(() => {
+    const reload = () => { void api.vendors(true).then(r => setVendors(r.vendors)).catch(handle); };
+    window.addEventListener("sentinel-review", reload);
+    return () => window.removeEventListener("sentinel-review", reload);
+  }, [handle, loadOrders]);
 
   const loadTasks = useCallback(async () => {
     try {
-      const [{ tasks }] = await Promise.all([api.tasks(), loadOrders()]);
+      void loadOrders();
+      const { tasks } = await api.tasks();
       setTasks(tasks);
       setError(null);
       setActiveId((id) => id ?? tasks[0]?.id ?? null);
@@ -86,7 +106,8 @@ export function Dashboard() {
   activeIdRef.current = activeId;
   const loadDetail = useCallback(async (id: string) => {
     try {
-      const [{ task }] = await Promise.all([api.task(id), loadOrders()]);
+      void loadOrders();
+      const { task } = await api.task(id);
       // Ignore a slow response for a thread the owner already left.
       if (activeIdRef.current === id) setDetail(task);
     } catch (e) {
@@ -144,7 +165,6 @@ export function Dashboard() {
     }
   };
   const onReceipt = (id: string, change: ReceiptAction) => orderAction(id, () => api.receiptAction(id, change));
-  const onDemote = (sellerId: string, ref?: string) => orderAction(ref ?? sellerId, () => api.demote(sellerId, ref));
 
   const select = (id: string) => {
     if (view !== "tasks") showView("tasks");
@@ -175,7 +195,7 @@ export function Dashboard() {
     setDeciding(runId);
     try {
       await api.decide(activeId, runId, approve);
-      setToast(approve ? "Approved. Sentinel is running the contract simulation." : "Rejected. No contract call was made.");
+      setToast(approve ? "Approved. Sentinel is checking the payment." : "Rejected. No contract call was made.");
     } catch (e) {
       setToast(e instanceof Error ? e.message : "Decision not recorded.");
     } finally {
@@ -246,7 +266,7 @@ export function Dashboard() {
                   <div className="card notice" role="alert"><div><div className="notice-title">Dashboard unavailable</div><div className="notice-text">{error}</div></div></div>
                 </div>
               ) : detail ? (
-                <Transcript detail={detail} awaiting={awaiting} deciding={deciding} onDecide={decide} orders={{ receipts, vendors, busy: busyOrder, onReceipt, onDemote }} />
+                <Transcript detail={detail} awaiting={awaiting} deciding={deciding} onDecide={decide} orders={{ receipts, vendors, busy: busyOrder, onReceipt }} />
               ) : activeId ? (
                 <div className="start"><span className="shimmer">Loading the thread…</span></div>
               ) : !loading ? (
@@ -261,9 +281,10 @@ export function Dashboard() {
           </>
         ) : (
           <div className="chat-scroll">
-            {view === "receipts" ? <ReceiptsView receipts={receipts} vendors={vendors} busy={busyOrder} onAction={onReceipt} />
-              : error ? <div className="page"><div className="form-failure" role="alert">{error}</div></div>
-              : <VendorsView vendors={vendors} busy={!!busyOrder} onDemote={onDemote} />}
+            {(view === "receipts" ? receiptError : vendorError) ? <div className="page"><div className="form-failure" role="alert">{view === "receipts" ? receiptError : vendorError}</div></div>
+              : view === "receipts" ? <ReceiptsView receipts={receipts} vendors={vendors} busy={busyOrder} onAction={onReceipt} />
+              : loadingVendors ? <div className="page" role="status">Loading vendors...</div>
+              : <VendorsView vendors={vendors} />}
           </div>
         )}
       </main>

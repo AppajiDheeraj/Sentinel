@@ -1,3 +1,4 @@
+import { proofUri, verifyCard } from "@sentinel/engine/registry";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClientFactory } from "@a2a-js/sdk/client";
@@ -53,6 +54,8 @@ test("the official client and seller SDK exchange structured demo quotes over HT
   origin = `http://127.0.0.1:${server.address().port}`;
 
   for (const [index, seller] of sellers.entries()) {
+    const proof = agentCard(seller.id, origin).capabilities.extensions.find(e => e.uri === proofUri).params;
+    assert.ok(await verifyCard(seller.name, seller.wallet, proof));
     const client = await new ClientFactory().createFromUrl(origin, cardPath(seller.id));
     let contextId = "";
     const send = async data => {
@@ -65,9 +68,10 @@ test("the official client and seller SDK exchange structured demo quotes over HT
     const request = { product: "wireless-mouse", quantity: 10 };
     const opening = await send({ kind: "quote", ...request });
     assert.equal(opening.kind, "offer");
+    assert.equal(opening.offer.amount, ["840000", "940000", "600000", "900000"][index]);
     const counter = await send({ kind: "counter", ...request, offer: opening.offer,
       amount: (BigInt(opening.offer.amount) * 85n / 100n).toString() });
-    assert.equal(counter.offer.amount, ["76000000", "86000000", "60000000", "82000000"][index]);
+    assert.equal(counter.offer.amount, ["760000", "860000", "600000", "820000"][index]);
     assert.equal(counter.offer.quantity, 10);
     assert.equal(counter.offer.asset, "USDC");
     assert.equal(counter.offer.payee, index === 2 ? "0x4444444444444444444444444444444444444444" : seller.wallet);
@@ -75,6 +79,12 @@ test("the official client and seller SDK exchange structured demo quotes over HT
       assert.equal((await send({ kind: "walk-away", offer: counter.offer })).kind, "declined");
     } else {
       assert.deepEqual((await send({ kind: "accept", offer: counter.offer })).offer, counter.offer);
+    }
+    if (index === 3) {
+      const hubs = await send({ kind: "quote", product: "usb-c-hub", quantity: 20 });
+      assert.equal(hubs.offer.amount, "4000000");
+      const keyboard = await send({ kind: "quote", product: "mechanical-keyboard", quantity: 1 });
+      assert.equal(keyboard.offer.amount, "400000");
     }
     assert.equal((await send({ kind: "quote", ...request, quantity: 100 })).kind, "declined");
   }

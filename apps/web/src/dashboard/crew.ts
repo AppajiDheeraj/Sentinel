@@ -12,7 +12,7 @@ export const CREW: Record<AgentId, CrewMember> = {
   scout: { id: "scout", name: "Scout", role: "Vendor review", shape: "goutte", color: "turquoise", blurb: "Reads the vendor list and flags missing evidence." },
   negotiator: { id: "negotiator", name: "Negotiator", role: "Quote review", shape: "capsule", color: "ambre", blurb: "Exchanges offers with sellers and compares their commercial terms." },
   guardian: { id: "guardian", name: "Guardian", role: "Risk review", shape: "hexagone", color: "violet", blurb: "Surfaces vendor, wallet, and spending risks before you decide." },
-  verifier: { id: "verifier", name: "Verifier", role: "Outcome review", shape: "galet", color: "vert", blurb: "Summarizes the recorded simulation or refusal." },
+  verifier: { id: "verifier", name: "Verifier", role: "Outcome review", shape: "galet", color: "vert", blurb: "Summarizes the recorded payment outcome or refusal." },
 };
 
 export const agentId = (name: AgentName) => name.toLowerCase() as AgentId;

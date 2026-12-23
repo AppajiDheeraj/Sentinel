@@ -10,7 +10,7 @@ export const product: NavLink[] = [
 ];
 
 export const explore: NavLink[] = [
-  { label: "Live demo", href: "/" },
+  { label: "Live demo", href: "/dashboard" },
   { label: "FAQ", href: "#faq" },
   { label: "Smart contract", href: `${repo}/blob/main/contracts/SentinelMandate.sol` },
   { label: "Pitch deck", href: `${repo}/blob/main/docs/Ash_Sentinel.pdf` },

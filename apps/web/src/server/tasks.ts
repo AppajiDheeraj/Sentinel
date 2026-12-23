@@ -119,6 +119,7 @@ export async function assertBuyable(bot: Bot, task: Task) {
 
 /** Post the task card in the channel; its Slack thread becomes the task's identity for both clients. */
 export async function publishTask(bot: Bot, channel: string, owner: string, task: Task, source: "slack" | "web") {
+  if (process.env.SENTINEL_LIVE_PAYMENTS === "true" && !task.buyer) throw new Error("Create live tasks in the dashboard.");
   await assertBuyable(bot, task);
   const slack = bot.getAdapter("slack");
   const destination = slack.encodeThreadId({ channel, threadTs: "" });
@@ -141,6 +142,7 @@ export async function updateTask(bot: Bot, id: string, owner: string, change: (t
     const thread = bot.thread(id);
     const current = (await thread.state as ThreadState | null)?.task;
     if (!current) return;
+    if (current.tierCaps) throw new Error("Create a new task to change mandate terms.");
     const task = change(current);
     const summary = describeChange(current, task);
     if (summary === "No changes.") return { task: current, summary };

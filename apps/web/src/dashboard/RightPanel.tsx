@@ -8,6 +8,7 @@ import { formatUsdc, shortWallet, type TaskDetail, type TaskInput, type VendorRe
 import { TIERS, type Tier } from "@sentinel/engine/trust";
 import { CREW, type AgentId } from "./crew";
 import { TaskForm } from "./TaskForm";
+import { RefundPanel } from "./RefundPanel";
 
 export type PanelMode = "view" | "edit" | "create";
 
@@ -46,7 +47,7 @@ export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, 
   }, []);
   return (
     <aside className="panel" aria-label="Task details" onKeyDown={(event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.currentTarget.querySelector("dialog[open]")) onClose();
     }}>
       <div className="panel-top">
         <button ref={closeButton} className="icon-btn" aria-label="Close panel" onClick={onClose}><ChevronsRight size={18} /></button>
@@ -69,27 +70,29 @@ export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, 
         <>
           <div className="panel-section panel-section-row">
             Task
-            <button className="btn ghost sm" onClick={() => onMode("edit")}><Pencil size={13} /> Edit</button>
+            {!task.tierCaps && <button className="btn ghost sm" onClick={() => onMode("edit")}><Pencil size={13} /> Edit</button>}
           </div>
           <div className="panel-group">
             <p className="task-description">{task.description}</p>
             <dl className="facts">
               <div><dt>Vendors allowed</dt><dd>{task.trustedOnly ? "Tier 2 only" : "Tier 2 and Tier 1"}</dd></div>
-              <div><dt>Tier 2 budget</dt><dd>{formatUsdc(task.tier2Budget ?? task.budget)}</dd></div>
-              {!task.trustedOnly && <div><dt>Tier 1 budget</dt><dd>{formatUsdc(task.tier1Budget ?? task.budget)}</dd></div>}
-              <div><dt>Max per payment</dt><dd>{formatUsdc(task.cap)}</dd></div>
+              <div><dt>Tier 2 limit</dt><dd>{formatUsdc(task.tier2Budget ?? task.budget)}</dd></div>
+              {!task.trustedOnly && <div><dt>Tier 1 limit</dt><dd>{formatUsdc(task.tier1Budget ?? task.budget)}</dd></div>}
+              <div><dt>Total budget</dt><dd>{formatUsdc(task.budget)}</dd></div>
+              {task.creationHash && <a href={"https://sepolia.basescan.org/tx/" + task.creationHash}>Creation on BaseScan</a>}
               <div><dt>Allowed payments</dt><dd>{task.count}</dd></div>
               <div><dt>Active until</dt><dd>{new Date(task.expiresAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
               {task.autoPayLimit && <div><dt>Automatic limit</dt><dd>{formatUsdc(task.autoPayLimit)}</dd></div>}
               <div><dt>Mandate ID</dt><dd>{task.mandateId || "Server default"}</dd></div>
             </dl>
+            {task.buyer && task.mandateId && <RefundPanel key={task.mandateId} id={task.mandateId} buyer={task.buyer} />}
           </div>
 
           <div className="panel-section panel-section-row">
-            Vendors <span className="tag">{sellers.length}</span>
+            Vendors <span className="tag">{vendors.length}</span>
           </div>
           <ul className="panel-group vendor-list">
-            {sellers.map((seller) => <SellerAgent key={seller.id} seller={seller} tier={vendors.find((v) => v.id === seller.id)?.tier} />)}
+            {sellers.filter(s => vendors.some(v => v.id === s.id)).map((seller) => <SellerAgent key={seller.id} seller={seller} tier={vendors.find((v) => v.id === seller.id)?.tier} />)}
           </ul>
           <a className="btn secondary panel-link" href={detail.slackUrl} target="_blank" rel="noreferrer">
             Open thread in Slack <ExternalLink size={14} />

@@ -3,7 +3,7 @@ import type { TaskDetail, TaskSummary } from "../server/tasks";
 
 import type { Receipt, Review, VendorRecord } from "../server/trust";
 
-export type ReceiptAction = "mint" | "demote" | Review;
+export type ReceiptAction = "mint" | Review;
 export type { Receipt, Review, TaskDetail, TaskInput, TaskSummary, VendorRecord };
 
 export class ApiError extends Error {
@@ -12,9 +12,10 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+export async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const response = await fetch(path, {
     method: init?.method ?? "GET",
+    signal: !init?.method || init.method === "GET" ? AbortSignal.timeout(25_000) : undefined,
     headers: init?.body === undefined ? undefined : { "content-type": "application/json" },
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     cache: "no-store",
@@ -33,8 +34,7 @@ export const api = {
   update: (id: string, input: TaskInput) => call<{ task: TaskDetail["task"] }>(task(id), { method: "PATCH", body: input }),
   send: (id: string, text: string) => call<unknown>(`${task(id)}/messages`, { method: "POST", body: { text } }),
   decide: (id: string, runId: string, approve: boolean) => call<unknown>(`${task(id)}/decision`, { method: "POST", body: { runId, approve } }),
-  vendors: () => call<{ vendors: VendorRecord[] }>("/api/vendors"),
-  demote: (id: string, ref?: string) => call<{ vendors: VendorRecord[] }>("/api/vendors", { method: "POST", body: { id, ref } }),
+  vendors: (refresh = false) => call<{ vendors: VendorRecord[] }>("/api/vendors" + (refresh ? "?refresh" : "")),
   receipts: () => call<{ receipts: Receipt[] }>("/api/receipts"),
   receiptAction: (id: string, change: ReceiptAction) => call<{ receipts: Receipt[] }>("/api/receipts", {
     method: "POST", body: typeof change === "string" ? { id, action: change } : { id, action: "review", ...change },

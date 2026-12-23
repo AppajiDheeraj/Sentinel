@@ -5,7 +5,7 @@ import { DashboardError } from "./dashboard";
 // Dashboard forms reuse the Slack setup validators, so both clients accept exactly the same limits.
 
 export type TaskInput = {
-  description?: string; cap?: string; count?: string; hours?: string; mandateId?: string; autoPayLimit?: string;
+  budget?: string; creationHash?: string; description?: string; cap?: string; count?: string; hours?: string; mandateId?: string; autoPayLimit?: string;
   trustedOnly?: boolean; tier2Budget?: string; tier1Budget?: string;
 };
 
@@ -19,7 +19,8 @@ const text = (value: unknown) => typeof value === "string" ? value : value === u
 
 export function parseDetails(input: TaskInput, keepExpiry?: number) {
   const hours = text(input.hours).trim();
-  const trustedOnly = input.trustedOnly === true;
+  const tierCaps = input.budget !== undefined;
+  const trustedOnly = input.trustedOnly === true || (tierCaps && (!input.tier1Budget || dollars(input.tier1Budget) === BigInt(0)));
   const tier2 = dollars(text(input.tier2Budget));
   const tier1 = trustedOnly ? BigInt(0) : dollars(text(input.tier1Budget));
   const budgetErrors: Record<string, string> = {};
@@ -28,8 +29,10 @@ export function parseDetails(input: TaskInput, keepExpiry?: number) {
   if (!trustedOnly && !tier1) budgetErrors.tier1Budget = amountMessage;
   // The task total is what the tiers allow together.
   const total = tier2 && tier1 !== undefined ? usdcDecimal(String(tier2 + tier1)) : "";
+  const budget = dollars(text(input.budget));
+  if (tierCaps && (!budget || (tier1 ?? 0) > budget || (tier2 ?? 0) > budget)) budgetErrors.budget = "Budget must cover each tier cap.";
   const parsed = parseTaskDetails({
-    description: text(input.description), budget: total, cap: text(input.cap), count: text(input.count),
+    description: text(input.description), budget: tierCaps ? text(input.budget) : total, cap: tierCaps && tier1 !== undefined && tier2 ? usdcDecimal(String(tier1 > tier2 ? tier1 : tier2)) : text(input.cap), count: text(input.count),
     // Editing a task may leave the duration blank to keep its current expiry.
     hours: keepExpiry !== undefined && !hours ? "1" : hours, mandateId: text(input.mandateId),
   });
@@ -40,11 +43,11 @@ export function parseDetails(input: TaskInput, keepExpiry?: number) {
   const { hours: duration, ...details } = parsed.details;
   const expiresAt = keepExpiry !== undefined && !hours ? keepExpiry : Date.now() + duration * 3_600_000;
   const auto = text(input.autoPayLimit).trim();
-  const limit = auto ? dollars(auto) : keepExpiry === undefined ? requestedAutoLimit(details.description) : undefined;
+  const limit = auto ? dollars(auto) : process.env.SENTINEL_LIVE_PAYMENTS !== "true" && keepExpiry === undefined ? requestedAutoLimit(details.description) : undefined;
   if ((auto && limit === undefined) || (limit !== undefined && (limit <= 0 || limit > BigInt(details.cap)))) {
     throw new InputError({ autoPayLimit: "Enter a positive automatic limit at or below the task payment cap." });
   }
-  return { ...details, autoPayLimit: limit?.toString(), mandateId: details.mandateId || undefined, expiresAt,
+  return { ...details, tierCaps, autoPayLimit: limit?.toString(), mandateId: details.mandateId || undefined, expiresAt,
     trustedOnly, tier2Budget: String(tier2), tier1Budget: String(tier1) };
 }
 
