@@ -52,14 +52,14 @@ export async function checkMandate(quote: Quote) {
 }
 
 // The demo invokes pay through eth_call after approval. The contract remains the source of the verdict.
-export async function simulatePayment(quote: PaymentQuote, mandateId?: string) {
+export async function simulatePayment(quote: PaymentQuote, mandateId?: string, agent?: string) {
   const id = mandateId || process.env.SENTINEL_MANDATE_ID;
   if (!id || !/^\d{1,78}$/.test(id) || BigInt(id) === BigInt(0) || BigInt(id) > maxUint256) {
     return { status: "unavailable", message: "Configure the RPC, mandate contract, mandate ID, and agent address." } as const;
   }
 
   try {
-    const account = agentAddress();
+    const account = (agent as `0x${string}` | undefined) ?? agentAddress();
     const address = contractAddress("MANDATE");
     const client = await chainClient();
     const code = await client.getCode({ address });

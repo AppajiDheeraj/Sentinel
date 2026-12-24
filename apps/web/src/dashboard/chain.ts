@@ -1,5 +1,5 @@
 import { BaseError, ContractFunctionRevertedError, createPublicClient, createWalletClient, custom, erc20Abi,
-  parseEventLogs, type Address, type Hex, type EIP1193Provider } from "viem";
+  parseEther, parseEventLogs, type Address, type Hex, type EIP1193Provider } from "viem";
 import { baseSepolia as chain } from "viem/chains";
 import { mandateAbi, receiptAbi } from "@sentinel/engine/sentinel-abi";
 import type { Task } from "@sentinel/engine/purchases";
@@ -7,7 +7,7 @@ import { call, type TaskInput } from "./api";
 import type { Refund } from "../refund";
 
 export const scan = "https://sepolia.basescan.org/tx/";
-export const settings = () => call<{ live: boolean; agent: Address; token: Address; mandate: Address; receipt: Address; channelId: Hex }>("/api/chain");
+export const settings = () => call<{ live: boolean; agent: Address | null; dedicated: boolean; token: Address; mandate: Address; receipt: Address; channelId: Hex }>("/api/chain");
 
 export function walletError(error: unknown) {
   if (!(error instanceof BaseError)) return error instanceof Error ? error.message : "Wallet unavailable.";
@@ -73,9 +73,13 @@ export async function connect(provider: EIP1193Provider, show: (text: string) =>
   return { account, client, wallet, confirm };
 }
 
+const PAY_GAS = BigInt(500_000);
+const MIN_AGENT_GAS = parseEther("0.00001");
+
 export async function createMandate(input: TaskInput, owner: string, provider: EIP1193Provider, show: (hash: Hex) => void) {
   const config = await settings();
   if (!config.live) throw new Error("Live payments disabled.");
+  if (!config.agent) throw new Error("Create or connect an agent wallet before creating a task.");
   const task = await call<Task>("/api/chain", { method: "POST", body: input });
   const { account, client, wallet, confirm } = await connect(provider, () => {});
   if (owner !== account || account === config.agent) throw new Error("Use the connected owner wallet, distinct from the agent.");
@@ -86,6 +90,16 @@ export async function createMandate(input: TaskInput, owner: string, provider: E
     const hash = await wallet.writeContract({ ...token, account, functionName: "approve", args: [config.mandate, budget] });
     show(hash);
     await confirm(hash);
+  }
+  // A user's own agent starts empty, and it pays the gas for each purchase. The owner tops it up here, once it runs low.
+  if (config.dedicated) {
+    const quoted = await client.getGasPrice() * PAY_GAS * BigInt(task.count);
+    const needed = quoted > MIN_AGENT_GAS ? quoted : MIN_AGENT_GAS;
+    if (await client.getBalance({ address: config.agent }) < needed) {
+      const hash = await wallet.sendTransaction({ account, to: config.agent, value: needed * BigInt(4) });
+      show(hash);
+      await confirm(hash);
+    }
   }
   const { request } = await client.simulateContract({ address: config.mandate, abi: mandateAbi, account, functionName: "createMandate",
     args: [config.channelId, config.agent, budget, BigInt(task.tier1Budget!), BigInt(task.tier2Budget!), task.count, BigInt(input.hours!) * BigInt(3600)] });

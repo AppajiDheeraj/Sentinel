@@ -4,11 +4,13 @@ import { WalletPicker } from "../WalletPicker";
 import type { WalletOption } from "../wallets";
 import { useEffect, useState } from "react";
 import { call, formatUsdc, shortWallet, type Receipt } from "./api";
-import { ExternalLink, BadgeCheck } from "lucide-react";
+import { BadgeCheck, ChevronRight, Link2 } from "lucide-react";
 import { review, scan, walletError } from "./chain";
+import { DeliveryTicket } from "./DeliveryTicket";
 
 type Metadata = { name: string; description: string; attributes: { trait_type: string; value: string }[] };
 type State = {
+  delivery: NonNullable<Receipt["delivery"]>;
   minted: boolean; reviewed: boolean; readyAt: number; tier: number; live: boolean;
   nft: { address: string; owner: string; metadata: Metadata | null } | null;
 };
@@ -49,42 +51,54 @@ export function PaymentCard({ receipt, vendor }: { receipt: Receipt; vendor: str
   };
   const seconds = Math.max(0, Math.ceil(((state?.readyAt ?? 0) - now) / 1000));
   const nft = state?.nft;
-  return <section className="card tile receipt" style={{ overflowWrap: "anywhere" }}>
-    <h2 className="tile-title">{vendor} / Payment #{payment.paymentId}</h2>
-    <p className="tile-text">{receipt.description}</p>
-    <strong>{formatUsdc(receipt.amount)} / {state ? "Tier " + state.tier : "Checking tier"}</strong>
-    {nft ? <>
-      <a className="delivery-token" href={`https://sepolia.basescan.org/nft/${nft.address}/${payment.paymentId}`} target="_blank" rel="noreferrer">
-        <span><BadgeCheck size={17} /> Base Sepolia · ERC-721</span>
-        <strong>{nft.metadata?.name ?? "Delivery receipt #" + payment.paymentId}</strong>
-        <span>View NFT on BaseScan <ExternalLink size={14} /></span>
-      </a>
-      <p className="tile-text">{state.minted ? "Held by buyer" : "Transferred to another wallet"} · {shortWallet(nft.owner)}</p>
-      <details className="delivery-metadata">
-        <summary>NFT metadata</summary>
-        {nft.metadata ? <>
-          <p className="tile-text">{nft.metadata.description}</p>
-          <dl className="facts">
-            <div><dt>Token ID</dt><dd>{payment.paymentId}</dd></div>
-            <div><dt>Contract</dt><dd>{nft.address}</dd></div>
-            <div><dt>Owner</dt><dd>{nft.owner}</dd></div>
-            {nft.metadata.attributes.map(({ trait_type, value }) =>
-              <div key={trait_type}><dt>{trait_type}</dt><dd>{value}</dd></div>)}
-          </dl>
-        </> : <p className="tile-text">Metadata unavailable. Retrying automatically.</p>}
-      </details>
-    </> : <p className="tile-text">{!state ? "Checking delivery..." : "No delivery NFT minted"}</p>}
-    <a className="tile-link" href={scan + payment.hash} target="_blank" rel="noreferrer">Payment {shortWallet(payment.hash)} <ExternalLink size={12} /></a>
-    {receipt.mintHash && <a className="tile-link" href={scan + receipt.mintHash} target="_blank" rel="noreferrer">Mint transaction <ExternalLink size={12} /></a>}
-    {state?.reviewed ? <p>Reviewed</p> : <>
-      <button className="btn primary" disabled={offline || busy || !state?.live || !state.minted} onClick={() => setChoice(true)}>Delivered properly</button>
-      <button className="btn secondary" disabled={offline || busy || !state?.live || seconds > 0} onClick={() => setChoice(false)}>
-        Not received{seconds > 0 && " (" + seconds + "s)"}
-      </button>
-    </>}
-    {choice !== undefined && <WalletPicker onSelect={wallet => submit(choice, wallet)} onCancel={() => setChoice(undefined)} />}
-    {notice.startsWith("0x") && notice.length === 66 ? <a href={scan + notice}>Review on BaseScan</a> : <span role="status">{notice}</span>}
-    {offline && <span role="alert">Could not check delivery. Retrying.</span>}
-    {error && <span role="alert">{error}</span>}
+  const delivery = state?.delivery ?? receipt.delivery;
+  const links = [
+    ...(nft ? [{ label: "NFT", href: `https://sepolia.basescan.org/nft/${nft.address}/${payment.paymentId}` }] : []),
+    { label: "Payment", href: scan + payment.hash },
+    ...(receipt.mintHash ? [{ label: "Mint", href: scan + receipt.mintHash }] : []),
+  ];
+  const note = !delivery ? "Checking the delivery NFT." : delivery === "pending" ? "The payment is confirmed. The delivery NFT is waiting for its block."
+    : delivery === "failed" ? "The payment is confirmed. Minting the delivery NFT failed, so the payment stays on record."
+    : delivery === "skipped" ? "The payment is confirmed. This demo vendor does not issue delivery NFTs." : undefined;
+  return <section className="receipt">
+    <DeliveryTicket id={receipt.id} mascot={receipt.sellerId} paidAt={receipt.approvedAt} state={delivery ?? "pending"} art={receipt.image} vendor={vendor} title={receipt.description}
+      amount={formatUsdc(receipt.amount)} tokenId={delivery === "minted" ? payment.paymentId : undefined}
+      network="ERC-721 · Base Sepolia" links={links} rows={[
+        ["Payment", <span key="p" className="ticket-ok"><BadgeCheck size={12} aria-hidden /> Confirmed #{payment.paymentId}</span>],
+        ["Vendor tier", state ? "Tier " + state.tier : "Checking"],
+        ["Paid", new Date(receipt.approvedAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })],
+        ...(nft ? [["Held by", state?.minted ? `You · ${shortWallet(nft.owner)}` : shortWallet(nft.owner)] as [string, string]] : []),
+      ]}>
+      {note && <p className="tile-text">{note}</p>}
+      {state?.reviewed ? <p className="tile-text">Delivery reviewed. Thanks.</p> : <div className="ticket-review">
+        <button className="btn primary" disabled={offline || busy || !state?.live || !state.minted} onClick={() => setChoice(true)}>Delivered properly</button>
+        <button className="btn secondary" disabled={offline || busy || !state?.live || seconds > 0} onClick={() => setChoice(false)}>
+          Not received{seconds > 0 && ` (${seconds}s)`}
+        </button>
+      </div>}
+      {nft?.metadata && <details className="ticket-meta">
+        <summary><ChevronRight size={14} aria-hidden />NFT metadata</summary>
+        <p>{nft.metadata.description}</p>
+        <dl className="ticket-rows">
+          <div><dt>Contract</dt><dd title={nft.address}>{shortWallet(nft.address)}</dd></div>
+          {nft.metadata.attributes.map(trait => { const [label, value, full] = readable(trait); return <div key={trait.trait_type}><dt>{label}</dt><dd title={full}>{value}</dd></div>; })}
+        </dl>
+      </details>}
+      {choice !== undefined && <WalletPicker onSelect={wallet => submit(choice, wallet)} onCancel={() => setChoice(undefined)} />}
+      {notice.startsWith("0x") && notice.length === 66 ? <a className="tile-link" href={scan + notice} target="_blank" rel="noreferrer"><Link2 size={13} aria-hidden />Review on BaseScan</a> : notice && <span role="status" className="tile-text">{notice}</span>}
+      {offline && <span role="alert" className="tile-text">Could not check delivery. Retrying.</span>}
+      {error && <span role="alert" className="field-error">{error}</span>}
+    </DeliveryTicket>
   </section>;
+}
+
+/** On-chain traits are raw units, timestamps and hashes. Show them the way the rest of the ticket does. */
+function readable({ trait_type, value }: Metadata["attributes"][number]): [string, string, string?] {
+  if (/^0x[0-9a-f]{40}$/i.test(value)) return [trait_type, shortWallet(value), value];
+  if (/^0x[0-9a-f]{64}$/i.test(value)) return [trait_type, `${value.slice(0, 10)}…${value.slice(-6)}`, value];
+  if (/usdc units/i.test(trait_type) && /^\d+$/.test(value)) return [trait_type.replace(/\s*\(usdc units\)/i, ""), formatUsdc(value)];
+  if (/ at$/i.test(trait_type) && /^\d{9,10}$/.test(value)) {
+    return [trait_type, new Date(Number(value) * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })];
+  }
+  return [trait_type, value];
 }
