@@ -36,7 +36,7 @@ test("configuration rejects invalid settings and derives only the public identit
   await assert.rejects(chainClient({ SENTINEL_CHAIN_ID: "84532", SENTINEL_LIVE_PAYMENTS: "yes" }), /LIVE_PAYMENTS/);
 });
 
-test("USDC has six decimals and excess precision is rejected", () => {
+test("MockUSDC has six decimals and excess precision is rejected", () => {
   assert.equal(dollars("0.000001"), 1n);
   assert.equal(dollars("76.123456"), 76123456n);
   assert.equal(usdcDecimal("76123456"), "76.123456");

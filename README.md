@@ -258,7 +258,7 @@ Never resend a payment with uncertain broadcast status. Check BaseScan and the a
 ```text
 apps/web          Next.js app: landing page, dashboard, API routes, workflow
 packages/engine   Agents, mandate checks, vendor registry, Slack cards
-contracts         The three Solidity contracts
+contracts         Solidity contracts
 docs              Pitch deck, Slack manifest, demo video, diagrams
 scripts           Read-only vendor registry check
 vendor-cards.json Signed wallet proofs for the demo vendors
