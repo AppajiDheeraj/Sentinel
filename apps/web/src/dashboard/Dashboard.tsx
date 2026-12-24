@@ -1,9 +1,11 @@
 "use client";
 
+import { discoverWallets } from "../wallets";
+import { useWalletSession } from "./WalletSession";
 import { PanelLeft, PanelRight, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentAvatar, FaceStack } from "./Avatar";
-import { api, ApiError, type TaskDetail, type TaskInput, type TaskSummary, type Receipt, type ReceiptAction, type VendorRecord } from "./api";
+import { api, call, ApiError, shortWallet, type TaskDetail, type TaskInput, type TaskSummary, type Receipt, type ReceiptAction, type VendorRecord } from "./api";
 import { Composer } from "./Composer";
 import { RightPanel, type PanelMode } from "./RightPanel";
 import { Sidebar, type View } from "./Sidebar";
@@ -27,8 +29,25 @@ function isAwaiting(detail: TaskDetail | undefined, sentAt: number | null) {
   return !detail.log.some((e) => e.at >= sentAt && (e.kind === "bot" || e.kind === "run"));
 }
 
-export function Dashboard() {
+export function Dashboard({ account, startWithForm, targetTask, targetVendor }: {
+  account: string; startWithForm: boolean; targetTask?: string; targetVendor?: string;
+}) {
   const [theme, setTheme] = useThemePref();
+  const [owner, setOwner] = useWalletSession();
+  useEffect(() => {
+    if (owner) return;
+    let active = true;
+    const stop = discoverWallets(window, options => {
+      void Promise.all(options.map(async option => {
+        const [address] = await option.provider.request({ method: "eth_accounts" }).catch(() => []);
+        return address?.toLowerCase() === account.toLowerCase() ? { ...option, account } : undefined;
+      })).then(matches => {
+        const match = matches.find(item => item !== undefined);
+        if (active && match) setOwner(match);
+      });
+    });
+    return () => { active = false; stop(); };
+  }, [account, owner, setOwner]);
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,9 +56,34 @@ export function Dashboard() {
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [deciding, setDeciding] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [panel, setPanel] = useState<PanelMode | null>(null);
+  const [panel, setPanel] = useState<PanelMode | null>(startWithForm ? "create" : null);
   const [navOpen, setNavOpen] = useState(false);
-  const [view, setView] = useState<View>("tasks");
+  const [view, setView] = useState<View>(targetVendor ? "vendors" : "tasks");
+  const [vendorId, setVendorId] = useState(targetVendor);
+  const [linkToken, setLinkToken] = useState("");
+  const [linkStatus, setLinkStatus] = useState("");
+  const [linking, setLinking] = useState(false);
+  useEffect(() => {
+    const readHash = () => setLinkToken(new URLSearchParams(window.location.hash.slice(1)).get("slack") ?? "");
+    readHash();
+    window.addEventListener("hashchange", readHash);
+    return () => window.removeEventListener("hashchange", readHash);
+  }, []);
+
+  const linkSlack = async () => {
+    setLinking(true);
+    setLinkStatus("");
+    try {
+      await call("/api/account/slack", { method: "POST", body: { token: linkToken } });
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setLinkToken("");
+      setToast("Slack is linked to this wallet. Refresh Sentinel Home to see your tasks.");
+    } catch (error) {
+      setLinkStatus(error instanceof Error ? error.message : "Could not link Slack.");
+    } finally {
+      setLinking(false);
+    }
+  };
   const [vendors, setVendors] = useState<VendorRecord[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [busyOrder, setBusyOrder] = useState<string | null>(null);
@@ -56,7 +100,7 @@ export function Dashboard() {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
-  useEffect(() => setPanel(window.innerWidth > 1180 ? "view" : null), []);
+  useEffect(() => { if (!startWithForm && !targetVendor && window.innerWidth > 1180) setPanel("view"); }, [startWithForm, targetVendor]);
 
   const handle = useCallback((e: unknown) => {
     if (e instanceof ApiError && e.status === 401) return window.location.reload();
@@ -65,6 +109,7 @@ export function Dashboard() {
 
   const [vendorError, setVendorError] = useState("");
   const [receiptError, setReceiptError] = useState("");
+  const [loadingReceipts, setLoadingReceipts] = useState(true);
   const [loadingVendors, setLoadingVendors] = useState(true);
   const loadOrders = useCallback(async () => {
     await Promise.all([
@@ -78,7 +123,7 @@ export function Dashboard() {
       api.receipts().then(({ receipts }) => {
         setReceipts(receipts);
         setReceiptError("");
-      }).catch(e => setReceiptError(e.message || "Could not load receipts.")),
+      }).catch(e => setReceiptError(e.message || "Could not load receipts.")).finally(() => setLoadingReceipts(false)),
     ]);
   }, []);
 
@@ -94,22 +139,32 @@ export function Dashboard() {
       const { tasks } = await api.tasks();
       setTasks(tasks);
       setError(null);
-      setActiveId((id) => id ?? tasks[0]?.id ?? null);
+      setActiveId((id) => id ?? tasks.find(task => task.id === targetTask)?.id ?? tasks[0]?.id ?? null);
     } catch (e) {
       handle(e);
     } finally {
       setLoading(false);
     }
-  }, [handle, loadOrders]);
+  }, [handle, loadOrders, targetTask]);
 
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
+  const runKey = useRef("");
   const loadDetail = useCallback(async (id: string) => {
     try {
-      void loadOrders();
       const { task } = await api.task(id);
       // Ignore a slow response for a thread the owner already left.
-      if (activeIdRef.current === id) setDetail(task);
+      if (activeIdRef.current !== id) return;
+      setDetail(task);
+      // The sidebar polls slowly, so copy the fresher status into it.
+      const { log: _log, runs, slackUrl: _url, ...summary } = task;
+      setTasks(list => list.map(t => t.id === id ? summary : t));
+      // Vendors and receipts only change when a run does, so skip them on quiet polls.
+      const key = id + Object.entries(runs).map(([run, r]) => run + r.status).join();
+      if (key !== runKey.current) {
+        runKey.current = key;
+        void loadOrders();
+      }
     } catch (e) {
       handle(e);
     }
@@ -147,6 +202,7 @@ export function Dashboard() {
 
   const showView = (next: View) => {
     setView(next);
+    setVendorId(undefined);
     if (navOpen) closeNav();
     if (next !== "tasks") setPanel(null);
     else if (window.innerWidth > 1180) setPanel("view");
@@ -168,6 +224,7 @@ export function Dashboard() {
 
   const select = (id: string) => {
     if (view !== "tasks") showView("tasks");
+    if (targetTask) window.history.replaceState(null, "", "/dashboard");
     setActiveId(id);
     setSentAt(null);
     if (navOpen) closeNav();
@@ -206,10 +263,11 @@ export function Dashboard() {
 
   const create = async (input: TaskInput) => {
     const { id } = await api.create(input);
+    if (startWithForm) window.history.replaceState(null, "", "/dashboard");
     await loadTasks();
     select(id);
     setPanel("view");
-    setToast("Task created and posted to Slack.");
+    setToast("Task created. Sentinel is preparing the purchase.");
   };
 
   const update = async (input: TaskInput) => {
@@ -217,15 +275,20 @@ export function Dashboard() {
     await api.update(activeId, input);
     await Promise.all([loadDetail(activeId), loadTasks()]);
     setPanel("view");
-    setToast("Task updated in both Slack and the dashboard.");
+    setToast("Task updated.");
   };
 
   const signOut = async () => {
-    await api.signOut().catch(() => undefined);
-    window.location.reload();
+    try {
+      await api.signOut();
+      window.location.assign("/");
+    } catch {
+      setToast("Could not sign out. Try again.");
+    }
   };
 
   const startNew = () => {
+    setVendorId(undefined);
     setView("tasks");
     setPanel("create");
     setNavOpen(false);
@@ -236,7 +299,7 @@ export function Dashboard() {
 
   return (
     <div className="app" data-panel={panel ? "" : undefined} data-nav={navOpen || undefined}>
-      <Sidebar view={view} onView={showView} tasks={tasks} loading={loading} activeId={activeId} onSelect={select} onNew={startNew} theme={theme} onTheme={setTheme} onSignOut={signOut} open={navOpen} onClose={closeNav} />
+      <Sidebar view={view} onView={showView} tasks={tasks} loading={loading} activeId={activeId} onSelect={select} onNew={startNew} theme={theme} onTheme={setTheme} onSignOut={signOut} account={account} open={navOpen} onClose={closeNav} />
       <div className="nav-scrim" aria-hidden onClick={closeNav} />
       <main className="chat">
         <header className="chat-header">
@@ -255,6 +318,11 @@ export function Dashboard() {
             </>
           ) : <h1 className="chat-title">{view === "vendors" ? "Vendors" : "Receipts"}</h1>}
         </header>
+        {linkToken && <section className="slack-link-banner" aria-label="Link Slack">
+          <p>Link Slack to <strong>{shortWallet(account)}</strong> to receive new tasks and approvals in a private conversation.</p>
+          <button type="button" className="btn primary" disabled={linking} onClick={linkSlack}>{linking ? "Linking…" : "Link Slack account"}</button>
+          {linkStatus && <p role="alert">{linkStatus}</p>}
+        </section>}
         {view === "tasks" ? (
           <>
             <div className="chat-scroll" ref={scroller} onScroll={(e) => {
@@ -281,8 +349,9 @@ export function Dashboard() {
           </>
         ) : (
           <div className="chat-scroll">
-            {(view === "receipts" ? receiptError : vendorError) ? <div className="page"><div className="form-failure" role="alert">{view === "receipts" ? receiptError : vendorError}</div></div>
-              : view === "receipts" ? <ReceiptsView receipts={receipts} vendors={vendors} busy={busyOrder} onAction={onReceipt} />
+            {view === "vendors" && vendorId ? <VendorsView vendors={vendors} profileId={vendorId} onBack={() => setVendorId(undefined)} /> :
+              (view === "receipts" ? receiptError : vendorError) ? <div className="page"><div className="form-failure" role="alert">{view === "receipts" ? receiptError : vendorError}</div></div>
+              : view === "receipts" ? loadingReceipts ? <div className="page" role="status">Loading receipts…</div> : <ReceiptsView receipts={receipts} vendors={vendors} busy={busyOrder} onAction={onReceipt} />
               : loadingVendors ? <div className="page" role="status">Loading vendors...</div>
               : <VendorsView vendors={vendors} />}
           </div>
@@ -290,7 +359,7 @@ export function Dashboard() {
       </main>
       {panel && <div className="panel-scrim" onClick={closePanel} />}
       {panel && (
-        <RightPanel mode={panel} detail={detail} vendors={vendors} onMode={setPanel} onCreate={create} onUpdate={update} onClose={closePanel} />
+        <RightPanel account={account} mode={panel} detail={detail} vendors={vendors} onVendor={id => { showView("vendors"); setVendorId(id); }} onVendors={() => showView("vendors")} onMode={setPanel} onCreate={create} onUpdate={update} onClose={closePanel} />
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>

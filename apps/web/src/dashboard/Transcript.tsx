@@ -133,19 +133,15 @@ function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: 
   const vendor = task.vendors.find((v) => v.wallet.toLowerCase() === quote.payee.toLowerCase());
   const seller = sellers.find(seller => seller.id === offer?.sellerId);
   const pending = run.status === "approval";
-  const pill = PILL[run.status ?? "unavailable"] ?? PILL.unavailable;
+  const base = PILL[run.status ?? "unavailable"] ?? PILL.unavailable;
+  // Refusals name their cause, such as "Blocked by vendor tier" or "Payment refused".
+  const pill = run.status === "outside" || run.status === "rejected" ? { ...base, label: run.title } : base;
   const [summary, ...rest] = (run.summary ?? run.detail).split("\n\n");
   return (
     <div className="row bot wide enter">
       <span className="row-avatar"><AgentAvatar id="sentinel" size={28} /></span>
       <div className="payment">
         <div className="stacked" data-active={pending || undefined}>
-          {pending && (
-            <>
-              <div className="qstack-ghost" style={{ ["--i" as string]: 1 }} aria-hidden />
-              <div className="qstack-ghost" style={{ ["--i" as string]: 2 }} aria-hidden />
-            </>
-          )}
           <div className="card approval" data-tone={pill.tone}>
             <div className="approval-head">
               <div className="approval-title">{pending ? `Approve ${formatUsdc(quote.amount)}?` : `${formatUsdc(quote.amount)} to ${seller?.name ?? vendor?.name ?? "an unlisted wallet"}`}</div>
@@ -169,7 +165,7 @@ function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: 
               </div>
             )}
             <div className="approval-foot">
-              {rest.length ? rest.join(" ") : task.buyer ? pending ? "Approval sends test USDC on Base Sepolia." : "Base Sepolia" : pending ? "Approving runs a contract simulation. The mandate contract can still refuse it." : "Simulation only. No USDC moved."}
+              {rest.length ? <Inline text={rest.join(" ")} /> : task.buyer ? pending ? "Approval sends test USDC on Base Sepolia." : "Base Sepolia" : pending ? "Approving runs a contract simulation. The mandate contract can still refuse it." : "Simulation only. No USDC moved."}
             </div>
             {pending && (
               <div className="approval-actions">

@@ -10,6 +10,8 @@ export type Task = {
   mandateId?: string;
   tierCaps?: boolean;
   buyer?: string;
+  account?: string;
+  agent?: string;
   creationHash?: string;
   autoPayLimit?: string;
   trustedOnly?: boolean;

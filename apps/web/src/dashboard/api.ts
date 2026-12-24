@@ -35,11 +35,13 @@ export const api = {
   send: (id: string, text: string) => call<unknown>(`${task(id)}/messages`, { method: "POST", body: { text } }),
   decide: (id: string, runId: string, approve: boolean) => call<unknown>(`${task(id)}/decision`, { method: "POST", body: { runId, approve } }),
   vendors: (refresh = false) => call<{ vendors: VendorRecord[] }>("/api/vendors" + (refresh ? "?refresh" : "")),
+  vendor: (id: string) => call<{ vendor: VendorRecord }>("/api/vendors?id=" + encodeURIComponent(id)),
   receipts: () => call<{ receipts: Receipt[] }>("/api/receipts"),
   receiptAction: (id: string, change: ReceiptAction) => call<{ receipts: Receipt[] }>("/api/receipts", {
     method: "POST", body: typeof change === "string" ? { id, action: change } : { id, action: "review", ...change },
   }),
-  signIn: (password: string) => call<unknown>("/api/session", { method: "POST", body: { password } }),
+  challenge: (address: string) => call<{ message: string }>("/api/session", { method: "POST", body: { action: "challenge", address } }),
+  signIn: (signature: string) => call<unknown>("/api/session", { method: "POST", body: { signature } }),
   signOut: () => call<unknown>("/api/session", { method: "DELETE" }),
 };
 

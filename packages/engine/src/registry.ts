@@ -13,7 +13,20 @@ export async function verifiedSeller(name: string, wallet: Address) {
   if (seller && await verifyCard(seller.name, wallet, proofFor(seller.name))) return seller;
 }
 
-export async function verifyCard(name: string, address: Address, proof: unknown) {
+// A card's signature never changes, so check each one once. Live cards come from sellers, so keep the cache bounded.
+const verified = new Map<string, Promise<boolean>>();
+
+export function verifyCard(name: string, address: Address, proof: unknown) {
+  const key = JSON.stringify([name, address.toLowerCase(), proof]);
+  let result = verified.get(key);
+  if (!result) {
+    if (verified.size >= 256) verified.clear();
+    verified.set(key, result = checkCard(name, address, proof));
+  }
+  return result;
+}
+
+async function checkCard(name: string, address: Address, proof: unknown) {
   try {
     const { wallet, message, signature } = proof as typeof cards[number];
     return wallet.toLowerCase() === address.toLowerCase() &&
@@ -28,13 +41,17 @@ async function loadRegistry() {
   try {
     const client = await chainClient();
     const address = contractAddress("REGISTRY");
-    const [wallets, names, tiers] = await client.readContract({ address, abi: registryAbi, functionName: "activeVendors" });
+    // Known sellers are read alongside the active list, so the whole load takes one round trip.
+    const [[wallets, names, tiers], details] = await Promise.all([
+      client.readContract({ address, abi: registryAbi, functionName: "activeVendors" }),
+      Promise.all(sellers.map(s => client.readContract({ address, abi: registryAbi, functionName: "getVendor", args: [s.wallet as Address] }).catch(() => undefined))),
+    ]);
     const rows = await Promise.all(wallets.map(async (wallet, i) => {
       if (!tiers[i]) return;
       const seller = await verifiedSeller(names[i], wallet);
       if (!seller) return;
-      const v = await client.readContract({ address, abi: registryAbi, functionName: "getVendor", args: [wallet] });
-      if (!v.listed || v.name !== names[i] || (v.tier !== 1 && v.tier !== 2)) return;
+      const v = details[sellers.indexOf(seller)];
+      if (!v?.listed || v.name !== names[i] || (v.tier !== 1 && v.tier !== 2)) return;
       return { ...seller, wallet, tier: v.tier as 1 | 2, positives: v.positives, negatives: v.negatives };
     }));
     return rows.filter(row => row !== undefined);

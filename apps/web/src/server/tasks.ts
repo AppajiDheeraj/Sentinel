@@ -1,6 +1,7 @@
 import { readTiers } from "./trust";
+import { DashboardError } from "./dashboard";
 import { InputError } from "./task-input";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import { Card, CardText, slackText, taskCard, type createSentinelSlack, type RunStatus, type TaskProgress, type ThreadState } from "@sentinel/engine/slack";
 import { getRun } from "workflow/api";
@@ -20,13 +21,15 @@ export type TaskSummary = { id: string; task: Task; status: string; createdAt: n
 export type TaskDetail = TaskSummary & {
   log: LogEntry[];
   runs: Record<string, TaskProgress>;
-  slackUrl: string;
+  slackUrl?: string;
 };
 
 const taskTtl = 30 * 24 * 60 * 60 * 1000;
 export const taskListKey = (channel: string) => `sentinel:tasks:${channel}`;
 const logKey = (threadId: string) => `sentinel:log:${threadId}`;
 export const progressKey = (messageId: string) => `sentinel:progress:${messageId}`;
+
+export const webThread = (id: string) => id.startsWith("slack:web:");
 
 export function slackThreadUrl(threadId: string) {
   const [, channel, root] = threadId.split(":");
@@ -45,7 +48,7 @@ export async function appendLog(bot: Bot, threadId: string, entry: NewLogEntry) 
 
 /** Post a plain reply in the Slack thread and record it for the dashboard. */
 export async function reply(bot: Bot, threadId: string, text: string) {
-  await bot.thread(threadId).post(text);
+  if (!webThread(threadId)) await bot.thread(threadId).post(text);
   await appendLog(bot, threadId, { kind: "bot", text });
 }
 
@@ -101,13 +104,29 @@ export async function readTask(bot: Bot, id: string): Promise<TaskDetail | undef
   const updatedAt = Math.max(Number(root) * 1000, ...log.map(entry => entry.at), ...Object.values(runs).map(run => run?.updatedAt ?? 0));
   return {
     id, task: state.task, status: await runStatus(bot, state), createdAt: Number(root) * 1000, updatedAt,
-    preview: preview(log, runs as Record<string, TaskProgress>), log, runs: runs as Record<string, TaskProgress>, slackUrl: slackThreadUrl(id),
+    preview: preview(log, runs as Record<string, TaskProgress>), log, runs: runs as Record<string, TaskProgress>, slackUrl: webThread(id) ? undefined : slackThreadUrl(id),
   };
 }
 
-export async function listTasks(bot: Bot, channel: string): Promise<TaskSummary[]> {
-  const ids = (await taskIds(bot, channel)).slice(0, 50);
-  const tasks = await Promise.all(ids.map(id => readTask(bot, id).catch(() => undefined)));
+export async function ownedTask(bot: Bot, id: string, wallet: string) {
+  const task = (await bot.thread(id).state)?.task;
+  if (!task || (task.account ?? task.buyer) !== wallet) throw new DashboardError("Task not found.", 404);
+  return task;
+}
+
+export async function accountTaskIds(bot: Bot, channel: string, wallet: string) {
+  const account = await taskIds(bot, wallet);
+  const legacy = await Promise.all((await taskIds(bot, channel)).map(async id =>
+    (await bot.thread(id).state)?.task?.buyer === wallet ? id : undefined));
+  return [...new Set([...account, ...legacy.filter(id => id !== undefined)])];
+}
+
+export async function listTasks(bot: Bot, channel: string, wallet: string): Promise<TaskSummary[]> {
+  const ids = await accountTaskIds(bot, channel, wallet);
+  const tasks = await Promise.all(ids.map(async id => {
+    const task = (await bot.thread(id).state)?.task;
+    if ((task?.account ?? task?.buyer) === wallet) return readTask(bot, id);
+  }));
   return tasks.filter(task => task !== undefined).map(({ log: _log, runs: _runs, slackUrl: _url, ...summary }) => summary);
 }
 
@@ -117,24 +136,26 @@ export async function assertBuyable(bot: Bot, task: Task) {
   }
 }
 
-/** Post the task card in the channel; its Slack thread becomes the task's identity for both clients. */
-export async function publishTask(bot: Bot, channel: string, owner: string, task: Task, source: "slack" | "web") {
+/** Use a private Slack thread when linked and keep the same record for web-only tasks. */
+export async function publishTask(bot: Bot, owner: string | undefined, task: Task, source: "slack" | "web") {
   if (process.env.SENTINEL_LIVE_PAYMENTS === "true" && !task.buyer) throw new Error("Create live tasks in the dashboard.");
+  if (!task.account) throw new Error("A signed-in wallet is required.");
   await assertBuyable(bot, task);
-  const slack = bot.getAdapter("slack");
-  const destination = slack.encodeThreadId({ channel, threadTs: "" });
-  const message = await slack.postMessage(destination, taskCard(task, owner));
-  const id = slack.encodeThreadId({ channel, threadTs: message.id });
+  let id = `slack:web:${Math.floor(Date.now() / 1000)}.${randomInt(1e12)}`;
+  if (owner) {
+    const slack = bot.getAdapter("slack");
+    const dm = await slack.openDM(owner);
+    const message = await slack.postMessage(dm, taskCard(task, owner));
+    id = slack.encodeThreadId({ channel: slack.decodeThreadId(dm).channel, threadTs: message.id });
+  }
   await bot.thread(id).setState({ task });
-  await bot.getState().appendToList(taskListKey(channel), id, { maxLength: 50, ttlMs: taskTtl });
+  await bot.getState().appendToList(taskListKey(task.account), id, { maxLength: 100, ttlMs: taskTtl });
   await appendLog(bot, id, { kind: "event", text: source === "web" ? "Task created from the dashboard" : "Task created in Slack" });
-  const { handleRequest } = await import("./requests");
-  await handleRequest(bot, id, owner, task.description, true);
   return id;
 }
 
 /** Replace a task's limits or vendors, then refresh the Slack task card so both clients match. */
-export async function updateTask(bot: Bot, id: string, owner: string, change: (task: Task) => Task, source: "slack" | "web" = "web") {
+export async function updateTask(bot: Bot, id: string, owner: string | undefined, change: (task: Task) => Task, source: "slack" | "web" = "web") {
   const store = bot.getState();
   const lock = await store.acquireLock(`sentinel:task-lock:${id}`, 15_000);
   if (!lock) throw new Error("Another update is in progress. Try again.");
@@ -149,8 +170,10 @@ export async function updateTask(bot: Bot, id: string, owner: string, change: (t
     await assertBuyable(bot, task);
     await thread.setState({ task });
     const slack = bot.getAdapter("slack");
-    await slack.editMessage(id, slack.decodeThreadId(id).threadTs, taskCard(task, owner));
-    await thread.post(Card({ children: [CardText(slackText(`${source === "slack" ? "Updated in Slack" : "Updated from the dashboard"}: ${summary}`))] }));
+    if (owner && !webThread(id)) {
+      await slack.editMessage(id, slack.decodeThreadId(id).threadTs, taskCard(task, owner));
+      await thread.post(Card({ children: [CardText(slackText(`${source === "slack" ? "Updated in Slack" : "Updated from the dashboard"}: ${summary}`))] }));
+    }
     await appendLog(bot, id, { kind: "event", text: summary });
     return { task, summary };
   } finally {
@@ -166,6 +189,7 @@ export function describeChange(before: Task, after: Task) {
     before.count !== after.count && `${after.count} allowed payments`,
     before.expiresAt !== after.expiresAt && "active duration",
     before.mandateId !== after.mandateId && "mandate ID",
+    before.autoPayLimit !== after.autoPayLimit && (after.autoPayLimit ? `automatic limit ${usdc(after.autoPayLimit)}` : "manual payment approval"),
     before.trustedOnly !== after.trustedOnly && (after.trustedOnly ? "Tier 2 vendors only" : "Tier 1 vendors allowed"),
     before.tier2Budget !== after.tier2Budget && after.tier2Budget && `Tier 2 budget ${usdc(after.tier2Budget)}`,
     before.tier1Budget !== after.tier1Budget && after.tier1Budget && `Tier 1 budget ${usdc(after.tier1Budget)}`,

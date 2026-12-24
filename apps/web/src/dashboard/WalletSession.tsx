@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { api } from "./api";
 import type { WalletOption } from "../wallets";
 
 type Owner = WalletOption & { account: string };
@@ -11,13 +12,17 @@ export function WalletSession({ children }: { children: ReactNode }) {
   const [owner, setOwner] = state;
   useEffect(() => {
     if (!owner) return;
-    const clear = () => setOwner(undefined);
-    owner.provider.on?.("accountsChanged", clear);
-    owner.provider.on?.("chainChanged", clear);
+    const clear = () => {
+      setOwner(undefined);
+      void api.signOut().then(() => window.location.reload()).catch(console.error);
+    };
+    const changed = (accounts: unknown) => {
+      if (!Array.isArray(accounts) || accounts[0]?.toLowerCase() !== owner.account.toLowerCase()) clear();
+    };
+    owner.provider.on?.("accountsChanged", changed);
     owner.provider.on?.("disconnect", clear);
     return () => {
-      owner.provider.removeListener?.("accountsChanged", clear);
-      owner.provider.removeListener?.("chainChanged", clear);
+      owner.provider.removeListener?.("accountsChanged", changed);
       owner.provider.removeListener?.("disconnect", clear);
     };
   }, [owner, setOwner]);

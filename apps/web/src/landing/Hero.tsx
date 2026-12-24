@@ -1,7 +1,8 @@
 "use client";
 
-import Image, { getImageProps } from "next/image";
-import Link from "next/link";
+import { getImageProps } from "next/image";
+import { AsciiBackdrop } from "./AsciiBackdrop";
+import { WalletSignIn } from "../dashboard/WalletSignIn";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AgentAvatar } from "../dashboard/Avatar";
 import type { StateId } from "../dashboard/bloub/states";
@@ -69,6 +70,7 @@ export function Hero() {
 
   return (
     <section className="hero">
+      <AsciiBackdrop />
       <ul className="faces" aria-hidden="true">
         {crew.map(({ id, size, pull }, i) => (
           <li key={id} style={{ "--size": size, "--pull": pull, zIndex: 3 - Math.abs(i - 2) } as CSSProperties}>
@@ -95,9 +97,7 @@ export function Hero() {
       </h1>
       <p className="lede">Agents find offers and negotiate. Your mandate limits who gets paid, how much and until when.</p>
       <div className="hero-actions">
-        <Link href="/dashboard" className="button is-ink">
-          Get Started
-        </Link>
+        <WalletSignIn className="button is-ink" />
         <a href="https://github.com/AppajiDheeraj/Sentinel/blob/main/contracts/SentinelMandate.sol" className="button is-tint">
           Read the contract
         </a>
