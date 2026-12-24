@@ -8,6 +8,7 @@ test("refund uses one block for the current balance and expiry boundary", async 
   for (const [status, time, spent, label, method] of [
     [1, 99n, 86000000n, "Active", "revoke"],
     [2, 99n, 86000000n, "Paused", "revoke"],
+    [1, 99n, 0n, "Active", "revoke"],
     [1, 100n, 86000000n, "Expired", "closeExpired"],
     [2, 101n, 86000000n, "Expired", "closeExpired"],
     [1, 99n, 100000000n, "Active", null],
@@ -26,7 +27,7 @@ test("refund uses one block for the current balance and expiry boundary", async 
       },
     };
     assert.deepEqual(await readRefund(client, address, 7n), {
-      address, owner, status: label, method, amount: method ? "14000000" : "0",
+      address, owner, status: label, method, amount: method ? String(100000000n - spent) : "0", paid: spent > 0n,
     });
   }
 });

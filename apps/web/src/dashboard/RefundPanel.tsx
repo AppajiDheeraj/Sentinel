@@ -64,6 +64,8 @@ export function RefundPanel({ id, buyer }: { id: string; buyer: string }) {
       : !refund ? offline && <p role="status">Could not read the balance. Retrying automatically.</p>
       : !refund.method ? <p>{refund.status} · No funds to reclaim.</p>
       : refund.owner !== buyer ? <p role="alert">The mandate owner does not match this task.</p>
+      // An expired mandate can never pay, so its deposit stays reclaimable even if nothing was bought.
+      : !refund.paid && refund.method === "revoke" ? <p>{refund.status} · You can reclaim what is left after a payment is made or the mandate expires.</p>
       : <>
         <p>{refund.status} · {refund.method === "revoke" ? "Reclaiming permanently stops further payments." : "Close this expired mandate."} The remaining balance goes to <span title={buyer}>{shortWallet(buyer)}</span>.</p>
         <button className="btn secondary" type="button" disabled={busy || !refund.live} onClick={() => setChoosing(true)}>

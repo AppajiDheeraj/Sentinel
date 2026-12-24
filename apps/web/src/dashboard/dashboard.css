@@ -435,7 +435,7 @@ h1.chat-title, .start-hero h2 { margin: 0; }
 .start-hero h2 { margin: 16px 0 6px; font-size: 26px; line-height: 32px; font-weight: 650; letter-spacing: -0.015em; }
 .start-cta { height: 40px; padding: 0 18px; border-radius: 12px; font-size: 15px; }
 
-.foot-links { display: inline-flex; gap: 2px; }
+.foot-links { display: inline-flex; align-items: center; gap: 2px; }
 
 .panel-section-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 14px; }
 .task-description { margin: 0; padding: 14px 14px 4px; font-size: 15px; line-height: 21px; font-weight: 550; }
@@ -459,6 +459,7 @@ h1.chat-title, .start-hero h2 { margin: 0; }
 
 .panel-form { padding: 0 16px; }
 .refund-panel { display: grid; gap: 10px; padding: 14px; border-top: 1px solid var(--pai-border-quaternary-translucent); font-size: 14px; overflow-wrap: anywhere; }
+.refund-panel .receipt-head { display: flex; justify-content: space-between; gap: 12px; }
 .refund-panel p { margin: 0; color: var(--pai-text-secondary); font-size: 13px; line-height: 1.45; }
 .task-form { display: flex; flex-direction: column; gap: 12px; }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }

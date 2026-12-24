@@ -14,7 +14,10 @@
 [![A2A](https://img.shields.io/badge/A2A-1.0-0F8F8C)](https://a2a-protocol.org)
 [![Redis](https://img.shields.io/badge/Redis-7-FF4438?logo=redis&logoColor=white)](https://redis.io)
 
-<img src="apps/web/public/landing/dashboard.png" width="100%" alt="Sentinel with Planner, Scout, Negotiator, Guardian, and Verifier">
+<img src="apps/web/public/landing/dashboard.png" width="75%" alt="Sentinel dashboard showing an offer waiting for the owner's approval">
+<img src="docs/dashboard-mobile-mockup.png" width="21.5%" alt="The same approval on a phone">
+
+<sub>An offer above the automatic limit waits for the owner. Tasks and amounts are sample data.</sub>
 
 <br />
 
@@ -29,8 +32,6 @@ An AI agent with a wallet can be talked into paying the wrong person. Sentinel l
 You write a task such as `Buy 10 wireless mice` and set a budget, a cap for each vendor tier, a payment count, and an expiry. Those limits become a **mandate**: a smart contract that holds the budget in escrow. Agents can propose any payment they like, and the contract refuses whatever falls outside the mandate.
 
 Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle's testnet USDC, and payments are simulated by default.
-
-<p align="center"><sub>An offer above the automatic limit waits for the owner. Vendor names and amounts are from an earlier demo.</sub></p>
 
 ## Features
 

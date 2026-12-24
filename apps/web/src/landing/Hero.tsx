@@ -28,7 +28,7 @@ const acts: { id: MascotId; state: StateId }[] = [
 const paper = "#000000";
 
 const screen = {
-  alt: "The Sentinel dashboard asking the owner to approve an 86 USDC quote from Circuit Depot, above the 80 USDC automatic limit.",
+  alt: "The Sentinel dashboard asking the owner to approve an 86 USDC quote from Vendor 2, above the 80 USDC automatic limit.",
   priority: true,
 };
 

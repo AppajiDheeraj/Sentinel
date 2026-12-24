@@ -12,7 +12,7 @@ export async function readRefund(client: Awaited<ReturnType<typeof chainClient>>
   const amount = open ? mandate.budget - mandate.spent : BigInt(0);
   const status = expired ? "Expired" : ["Not found", "Active", "Paused", "Revoked", "Closed"][mandate.status];
   const method = amount > 0 ? expired ? "closeExpired" as const : "revoke" as const : null;
-  return { address, owner: mandate.owner, status, amount: String(amount), method };
+  return { address, owner: mandate.owner, status, amount: String(amount), method, paid: mandate.spent > 0 };
 }
 
 export type Refund = Awaited<ReturnType<typeof readRefund>> & { live: boolean };
