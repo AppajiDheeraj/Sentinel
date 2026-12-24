@@ -1,70 +1,217 @@
-<h1 align="center">
-  <img src="docs/sentinel-banner.png" width="1676" alt="Sentinel with Planner, Scout, Negotiator, Guardian, and Verifier">
-</h1>
+<div align="center">
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Next.js-App_Router-000000?style=for-the-badge&logo=nextdotjs" alt="Next.js App Router">
-  <img src="https://img.shields.io/badge/Slack-Chat_SDK-4A154B?style=for-the-badge&logo=slack" alt="Slack Chat SDK">
-  <img src="https://img.shields.io/badge/Google-Gemini-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Google Gemini">
-  <img src="https://img.shields.io/badge/MockUSDC-Base_Sepolia-2775CA?style=for-the-badge&logo=usdcoin&logoColor=white" alt="Base Sepolia MockUSDC">
-</p>
+<img src="docs/sentinel-banner.png" width="100%" alt="Sentinel with Planner, Scout, Negotiator, Guardian, and Verifier">
 
-<p align="center">Plan purchases in Slack, review vendor quotes, and test them against a spending mandate.</p>
+# Sentinel
 
-[Run locally](#run-locally) · [Connect a wallet](#connect-a-wallet) · [Manual test](#manual-base-sepolia-test) · [Pitch deck](docs/Ash_Sentinel.pdf) · [Slack demo capture](docs/demo/slack-flow.mp4)
+**Tell it what to buy. AI agents find a vendor and negotiate. A smart contract decides whether the money moves.**
 
-Sentinel is a ChainShift hackathon project. Give it a purchasing task and set how much trust you require from vendors, the budget, tier caps, payment count and expiry. The six buyer roles plan the purchase, negotiate with selected demo sellers, and check the agreed offer. The owner reviews offers above the automatic limit.
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Solidity](https://img.shields.io/badge/Solidity-0.8.20-363636?logo=solidity&logoColor=white)](contracts)
+[![Base Sepolia](https://img.shields.io/badge/Base-Sepolia-0052FF?logo=coinbase&logoColor=white)](https://sepolia.basescan.org)
+[![Slack](https://img.shields.io/badge/Slack-Chat%20SDK-4A154B)](docs/slack-app.yaml)
+[![Google Gemini](https://img.shields.io/badge/Gemini-AI%20SDK%207-4285F4?logo=googlegemini&logoColor=white)](https://ai.google.dev)
+[![A2A](https://img.shields.io/badge/A2A-1.0-0F8F8C)](https://a2a-protocol.org)
+[![Redis](https://img.shields.io/badge/Redis-7-FF4438?logo=redis&logoColor=white)](https://redis.io)
 
-With live mode enabled the owner creates a funded mandate, the server agent pays eligible sellers, and vendors mint delivery NFTs for owner review. By default payments are simulated. Slack and the dashboard share task state through Redis.
+[Live app](https://sentinel-rouge-delta.vercel.app) · [Slack demo](docs/demo/slack-flow.mp4) · [Pitch deck](docs/Ash_Sentinel.pdf) · [Run it locally](#run-it-locally)
+
+</div>
+
+## What it does
+
+An AI agent with a wallet can be talked into paying the wrong person. Sentinel lets agents do the shopping without trusting them with the decision to pay.
+
+You write a task such as `Buy 10 wireless mice` and set a budget, a cap for each vendor tier, a payment count, and an expiry. Those limits become a **mandate**: a smart contract that holds the budget in escrow. Agents can propose any payment they like, and the contract refuses whatever falls outside the mandate.
+
+Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle's testnet USDC, and payments are simulated by default.
+
+![Sentinel dashboard showing an offer waiting for the owner's approval](apps/web/public/landing/dashboard.png)
+
+<p align="center"><sub>An offer above the automatic limit waits for the owner. Vendor names and amounts are from an earlier demo.</sub></p>
+
+## Features
+
+### Buying
+
+- **Plain-language tasks.** Ask for an item and a quantity, with an optional delivery deadline.
+- **Real negotiation.** Negotiator asks each eligible vendor for a quote, counters it, and compares the results over the A2A protocol.
+- **Trust before price.** Offers from Tier 2 vendors rank first. Price breaks ties, then delivery time.
+- **Automatic fallback.** If the contract refuses a vendor, Sentinel confirms the next best offer and starts a new run under the same approval rules.
+- **Vendor questions.** Ask "who was the next best vendor?" to see the ranking and why each vendor was skipped.
+
+### Control
+
+- **Approve from Slack or the web.** Both show the same task, and either can approve or reject an offer.
+- **Optional automatic limit.** Offers at or below it skip the approval step. The contract still checks them.
+- **Approvals that wait and expire.** The workflow pauses for up to 30 minutes, or until the offer or task expires.
+- **Refunds.** Reclaim unspent USDC from the dashboard. Reclaiming early ends the mandate.
+
+### Payment safety
+
+- **Limits enforced on-chain.** `SentinelMandate` checks the agent, vendor, tier cap, payment count, budget, and expiry on every payment.
+- **Wallet-swap detection.** Vendors sign a message that ties their name to a wallet. Guardian flags an offer that asks for payment anywhere else.
+- **A wallet per account.** Each account can have its own agent wallet, with its key encrypted using AES-256-GCM.
+- **No double payments.** Each run reserves its payment before broadcasting. An uncertain broadcast is never retried.
+- **No keys for the model.** Gemini gets neither a wallet key nor a way to approve a payment.
+
+### Vendor trust
+
+- **On-chain tiers.** Tier 2 is trusted, Tier 1 is unproven, and Tier 0 never receives an order.
+- **Delivery NFTs.** The paid vendor mints a receipt to the buyer.
+- **Reviews that count.** A good review moves a Tier 1 vendor to Tier 2. Enough bad reviews drop a vendor to Tier 0. The default threshold is one.
 
 ## Architecture
 
+![Isometric architecture diagram of the owner, clients, Sentinel server, agent crew, vendors, and Base Sepolia contracts](docs/diagrams/architecture.png)
+
+| Area | What lives there |
+| --- | --- |
+| **Owner** (red) | The person buying, and the browser wallet that signs mandates, reviews, and refunds. |
+| **Clients** (blue) | The web dashboard and the Slack app. Both use the same task records. |
+| **Server** (green) | Next.js routes, the durable purchase workflow, Redis, and the agent wallets that sign payments. |
+| **Agent crew** (purple) | Five roles that plan, search, negotiate, check, and report. |
+| **Vendors** (teal) | Four demo sellers with their own agent cards, stock, and prices. |
+| **Base Sepolia** (gray) | Three Sentinel contracts and USDC. This is where a payment is allowed or refused. |
+
+### The crew
+
+| | Agent | Job |
+| :---: | --- | --- |
+| <img src="apps/web/public/sentinel-cloud.png" width="36" alt=""> | **Sentinel** | Takes the request, routes it, and replies. |
+| <img src="apps/web/public/agents/planner.svg" width="36" alt=""> | **Planner** | Turns the request into an item, a quantity, and a deadline. |
+| <img src="apps/web/public/agents/scout.svg" width="36" alt=""> | **Scout** | Finds verified vendors that the task's tiers allow. |
+| <img src="apps/web/public/agents/negotiator.svg" width="36" alt=""> | **Negotiator** | Requests quotes, counters them, and accepts the best offer. |
+| <img src="apps/web/public/agents/guardian.svg" width="36" alt=""> | **Guardian** | Checks the receiving wallet and the spending limits. |
+| <img src="apps/web/public/agents/verifier.svg" width="36" alt=""> | **Verifier** | Reports what actually happened. |
+
+Catalog purchases use fixed rules, so the same offers always produce the same choice. Gemini handles conversation: it routes messages, drafts plans, and reviews quotes you paste in.
+
+### The contracts
+
+| Contract | Role |
+| --- | --- |
+| [`SentinelMandate`](contracts/SentinelMandate.sol) | Holds the budget in escrow and checks every payment. |
+| [`VendorRegistry`](contracts/VendorRegistry.sol) | Stores vendors, tiers, and review counts. |
+| [`DeliveryReceipt`](contracts/DeliveryReceipt.sol) | Lets a paid vendor mint a delivery NFT, and lets the buyer review it. |
+
+Payments use [Circle's USDC on Base Sepolia](https://sepolia.basescan.org/address/0x036CbD53842c5426634e7929541eC2318f3dCF7e).
+
+## How a purchase runs
+
+![Isometric diagram of the twelve steps from setting a mandate to updating the vendor's tier](docs/diagrams/purchase-flow.png)
+
+Step 6 is skipped when the offer is within your automatic limit. Steps 8, 9, 11, and 12 change on-chain state only when live payments are on.
+
+### Sequence diagram
+
 ```mermaid
-flowchart LR
-    Web["Next.js dashboard"] --> Requests["Shared task and request API"]
-    Slack["Slack Home, threads and DMs"] --> Requests
-    Requests <--> Redis["Redis task state"]
-    Requests --> Router["Sentinel · Gemini router"]
-    Router --> Workflow["Workflow SDK"]
-    Requests -->|Explicit quote| Workflow
-    Workflow --> Plan["Planner + Scout"]
-    Plan --> Review["Negotiator + Guardian"]
-    Review <-->|A2A| Sellers["Electronics sellers"]
-    Review -->|Above automatic limit| Owner{"Owner decision"}
-    Review -->|Within automatic limit| Limits["Recheck task limits"]
-    Owner -->|Approve| Limits
-    Owner -->|Reject or expire| Receipt["Payment result in web and Slack"]
-    Limits -->|Within task limits| Contract["SentinelMandate.checkPayment and pay"]
-    Limits -->|Outside task limits| Verifier
-    Contract --> Verifier["Verifier"]
-    Verifier --> Receipt
+sequenceDiagram
+  actor O as Owner
+  participant S as Sentinel
+  participant A as Agent crew
+  participant V as Vendors
+  participant M as SentinelMandate
+  participant R as DeliveryReceipt
+  participant G as VendorRegistry
+  O->>M: Create the mandate and fund escrow
+  O->>S: Buy 10 wireless mice
+  S->>A: Start the purchase workflow
+  A->>G: Read active vendors and tiers
+  G-->>A: Eligible vendors
+  loop Each eligible vendor
+    A->>V: Request a quote, then counter
+    V-->>A: Offer with price and wallet
+  end
+  A->>V: Accept the best offer
+  V-->>A: Terms confirmed
+  A-->>S: Offer and Guardian's check
+  opt Above the automatic limit
+    S-->>O: Ask for approval in Slack and on the web
+    O->>S: Approve
+  end
+  S->>M: checkPayment, then pay
+  M->>G: Read the vendor's tier
+  M->>V: Transfer USDC
+  M-->>S: Paid
+  V->>R: Mint the delivery NFT to the owner
+  S-->>O: Show the payment and receipt
+  O->>R: Review the delivery
+  R->>G: Update the vendor's tier
 ```
 
-The dashboard and Slack read the same wallet-scoped task. When Slack is linked, the task opens in a private Sentinel conversation. The automatic catalog flow uses deterministic buyer and seller rules. The AI SDK runs Gemini for the existing conversational workflow. The Workflow SDK holds the approval open, and the [contract](contracts/SentinelMandate.sol) enforces agent identity, vendor eligibility, shared budget, tier caps, count and expiry. Model output is advisory. The model receives no wallet key or approval hook.
+### When a payment is refused
 
-| Agent | What to look for |
+```mermaid
+sequenceDiagram
+  actor O as Owner
+  participant S as Sentinel
+  participant M as SentinelMandate
+  participant V as Next best vendor
+  S->>M: checkPayment for the chosen vendor
+  M-->>S: Refused, with a reason
+  Note over S,M: 0 USDC moved
+  S->>V: Accept the ranked backup offer
+  V-->>S: Terms confirmed
+  S-->>O: Explain the refusal and ask about the new offer
+  O->>S: Approve
+  S->>M: checkPayment, then pay
+  M-->>S: Paid
+```
+
+| The contract refuses when | Error |
 | --- | --- |
-| Sentinel | The cloud avatar and the reply to a natural-language plan request. Explicit `quote` commands go straight to quote review. |
-| Planner | A purchasing plan that uses the task's limits. |
-| Scout | A note based on the verified active registry vendors, read through an AI SDK tool. |
-| Negotiator | An assessment of the supplied quote and a counteroffer if justified. |
-| Guardian | Risks involving the receiving wallet, seller claims or limits. |
-| Verifier | A summary of the observed result after approval, including a refusal or an unavailable simulation. |
+| The caller is not the mandate's agent | `NotAgent` |
+| The vendor is unlisted or Tier 0 | `VendorNotEligible` |
+| The mandate does not allow that tier | `TierNotAllowed` |
+| The amount is over the tier's cap | `OverTierCap` |
+| The amount is over the remaining budget | `OverBudget` |
+| All allowed payments have been used | `PaymentLimitReached` |
+| The mandate has expired | `MandateExpired` |
+| The mandate is paused or has ended | `MandatePausedError`, `MandateEndedError` |
 
-## Run locally
+## Tech stack
 
-From the repository root, use Node.js 24 and npm 12.
+| Layer | Tools |
+| --- | --- |
+| Web | Next.js 16 App Router, React 19, TypeScript 7 |
+| Agents | Vercel AI SDK 7, Google Gemini, A2A JavaScript SDK |
+| Workflow | Workflow SDK, for durable steps and approvals |
+| Chat | Chat SDK with the Slack adapter |
+| Data | Redis, for sessions, tasks, receipts, and locks |
+| Chain | Solidity 0.8.20, OpenZeppelin, viem, Base Sepolia |
+
+<a id="local-development"></a>
+
+## Run it locally
+
+You need [Node.js 24](https://nodejs.org), npm 12, and [Docker](https://www.docker.com) or another way to run Redis.
 
 ```sh
+git clone https://github.com/AppajiDheeraj/Sentinel.git
+cd Sentinel
 npm ci
 cp -n apps/web/.env.example apps/web/.env
 npm test
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). If another app owns port 3000, use `npm run dev --workspace @sentinel/web -- --hostname 127.0.0.1 --port 3100` and open [127.0.0.1:3100](http://127.0.0.1:3100). Use `npm run build` to check the production build. Choose **Connect wallet** on the landing page, switch to Base Sepolia, and sign the Sentinel sign-in message. Redis stores sign-in sessions and each wallet’s task history.
+Open [localhost:3000](http://localhost:3000). The landing page works right away. Each part of the app needs a little more setup:
 
-### Set up Slack, Redis and Gemini
+| To use | Configure |
+| --- | --- |
+| Wallet sign-in | Redis |
+| The dashboard and Slack | Redis and a Slack app |
+| Plans and conversation | A Gemini API key |
+| Vendors and negotiation | An RPC URL and the contract addresses |
+| Simulated payments | The above, plus an agent key and a mandate ID |
+| Real testnet payments | The contract setup, vendor keys, and `SENTINEL_LIVE_PAYMENTS=true` |
+
+If port 3000 is taken, run `npm run dev --workspace @sentinel/web -- --hostname 127.0.0.1 --port 3100` and open [127.0.0.1:3100](http://127.0.0.1:3100). Run `npm run build` to check the production build.
+
+### 1. Set up Slack, Redis and Gemini
 
 1. Start Redis. For local development, `docker run --rm -p 127.0.0.1:6379:6379 redis:7-alpine` works with `REDIS_URL=redis://127.0.0.1:6379`.
 2. Give the app a public HTTPS URL through a tunnel or deployment. Set `SENTINEL_PUBLIC_URL` to that base URL. Replace both webhook placeholders in the [Slack app manifest](docs/slack-app.yaml) with the public `/api/webhooks/slack` URL.
@@ -73,28 +220,48 @@ Open [localhost:3000](http://localhost:3000). If another app owns port 3000, use
 5. In the Slack app's **Basic Information → Display Information**, upload [the same cloud logo](apps/web/public/sentinel-cloud.png) as the app icon.
 6. Add `GOOGLE_GENERATIVE_AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_SYSTEM_1_MODEL` and `GEMINI_SYSTEM_2_MODEL` override the defaults for routing and specialist responses. Restart or redeploy after setting the variables.
 
-### Connect a wallet
+### 2. Connect a wallet
 
 Sign in with an injected browser wallet on Base Sepolia (84532). Sign in again with a different wallet to switch accounts. To use Slack, open the app’s Home tab, choose **Link wallet**, and confirm the link from the private message. **Set up a task** opens the dashboard’s signing form in live mode. A linked account receives new task threads and approval messages in its Sentinel DM.
 
-The first sign-in creates a dedicated agent wallet for the account. Configure `SENTINEL_AGENT_KEY_ENCRYPTION_KEY` with 32 random bytes in hex (`openssl rand -hex 32`) and keep it stable across deployments, because stored agent keys cannot be read without it. If the key is missing, sign-in still works and tasks use the configured demo agent. When a dedicated agent is low on gas, creating a task first asks the owner wallet to send it a little Base Sepolia ETH. **Wallet setup** shows the agent address, and offers **Create** or **Connect agent wallet** to accounts that have none. The owner wallet holds MockUSDC and signs mandates.
+The first sign-in creates a dedicated agent wallet for the account. Configure `SENTINEL_AGENT_KEY_ENCRYPTION_KEY` with 32 random bytes in hex (`openssl rand -hex 32`) and keep it stable across deployments, because stored agent keys cannot be read without it. If the key is missing, sign-in still works and tasks use the configured demo agent. When a dedicated agent is low on gas, creating a task first asks the owner wallet to send it a little Base Sepolia ETH. **Wallet setup** shows the agent address, and offers **Create** or **Connect agent wallet** to accounts that have none. The owner wallet holds testnet USDC and signs mandates.
 
-### Contracts and configuration
+### 3. Configure the contracts
 
-For a fresh deployment, deploy MockUSDC and VendorRegistry(curator), then SentinelMandate(token, registry), then DeliveryReceipt(mandate, registry, negativeDelaySeconds). The curator must set the receipt contract as the registry reviewer and register the vendor-card wallets and names with their starting tiers. This is external deployment setup. The app never sends admin transactions.
+For a fresh deployment, deploy VendorRegistry(curator), then SentinelMandate(token, registry) with the Base Sepolia USDC address `0x036CbD53842c5426634e7929541eC2318f3dCF7e` as the token, then DeliveryReceipt(mandate, registry, negativeDelaySeconds). The curator must set the receipt contract as the registry reviewer and register the vendor-card wallets and names with their starting tiers. This is external deployment setup. The app never sends admin transactions.
 
-In apps/web/.env set SENTINEL_CHAIN_ID=84532, SENTINEL_RPC_URL=https://sepolia.base.org or another Base Sepolia RPC, and SENTINEL_TOKEN_ADDRESS, SENTINEL_REGISTRY_ADDRESS, SENTINEL_MANDATE_ADDRESS and SENTINEL_RECEIPT_ADDRESS to the respective deployments. For the optional shared demo agent, set SENTINEL_AGENT_PRIVATE_KEY. Set a single-line JSON object SENTINEL_VENDOR_KEYS keyed by the exact vendor names. Keep these server-only. The public agent address is derived. Only simulation uses an optional SENTINEL_MANDATE_ID. Leave SENTINEL_AGENT_ADDRESS blank. Use SENTINEL_A2A_URL for the app origin if loopback is inaccessible.
+In apps/web/.env set SENTINEL_CHAIN_ID=84532, SENTINEL_RPC_URL=https://sepolia.base.org or another Base Sepolia RPC, SENTINEL_TOKEN_ADDRESS to the same USDC address, and SENTINEL_REGISTRY_ADDRESS, SENTINEL_MANDATE_ADDRESS and SENTINEL_RECEIPT_ADDRESS to the respective deployments. For the optional shared demo agent, set SENTINEL_AGENT_PRIVATE_KEY. Set a single-line JSON object SENTINEL_VENDOR_KEYS keyed by the exact vendor names. Keep these server-only. The public agent address is derived. Only simulation uses an optional SENTINEL_MANDATE_ID. Leave SENTINEL_AGENT_ADDRESS blank. Use SENTINEL_A2A_URL for the app origin if loopback is inaccessible.
 
 SENTINEL_LIVE_PAYMENTS=false is the default. Simulations call pay with eth_call against an existing mandate. No tokens move. Set it to true and restart only for testnet transactions. Live mandates are signed in the dashboard. The owner funds escrow at creation and signs reviews. The server agent signs payments. Delivery is a demo fulfillment step immediately after confirmation, signed by the paid vendor. SENTINEL_BAD_VENDOR defaults to Vendor 4, which skips minting. Set it to none for normal fulfillment by all sellers.
 
 Run `node --env-file=apps/web/.env scripts/check-vendors.mjs` from the root for a read-only registry and proof check. Only active vendors matching a local catalog and verified proof can negotiate. The registry determines current tiers. The contract applies a per-payment cap for that tier, a shared total budget, count and expiry. Zero disables Tier 1. A negative review hides a vendor once the registry's demotion threshold is reached.
 
-### Manual Base Sepolia test
+### 4. Test it on Base Sepolia
 
-1. Configure Slack and Redis as above. Fund the owner with at least 5.65 MockUSDC and give the owner, agent and delivering vendors Base Sepolia ETH for gas. The owner and agent must differ. Start with Vendor 1 at Tier 1 and Vendors 2-4 at Tier 2. Set `SENTINEL_LIVE_PAYMENTS=true` and `SENTINEL_BAD_VENDOR=Vendor 4` and run `npm run dev`.
+<details>
+<summary><b>Walk through a payment, a skipped delivery, and a blocked wallet swap</b></summary>
+
+<br>
+
+1. Configure Slack and Redis as above. Fund the owner with at least 5.65 testnet USDC from [Circle's faucet](https://faucet.circle.com) and give the owner, agent and delivering vendors Base Sepolia ETH for gas. The owner and agent must differ. Start with Vendor 1 at Tier 1 and Vendors 2-4 at Tier 2. Set `SENTINEL_LIVE_PAYMENTS=true` and `SENTINEL_BAD_VENDOR=Vendor 4` and run `npm run dev`.
 2. Sign in, open New task, connect the owner, and confirm 84532. Enter `Buy 10 wireless mice`, budget 1.00, Tier 2 cap 0.75, Tier 1 cap 0.80, count 1, hours 24. Leave automatic approval blank. Create task on-chain. Confirm allowance if requested, then creation. Verify the creation link and mandate ID.
 3. Negotiation starts automatically. Inspect Guardian for Vendor 3's swapped wallet and VendorNotEligible simulation. Approve only Vendor 1 at 0.76 USDC. Check the Paid transaction and payment ID, then the mint transaction and buyer NFT in Receipts. Choose Delivered properly and confirm with the same wallet. Verify Tier 2 and one additional positive in Vendors.
 4. Create `Buy 20 USB-C hubs` with budget 4.00, Tier 2 cap 4.00, Tier 1 disabled, count 1, hours 24. Only Vendor 4 has stock. Approve 3.64 USDC. Verify the confirmed payment and **NFT skipped** status. Wait for the negativeDelay countdown and sign Not received. With threshold 1 the payment shows Tier 0 and the vendor disappears.
 5. To isolate the attack, create `Buy 10 wireless mice` with budget 0.65, both caps 0.65, count 1 and hours 1. Only the swapped 0.60 USDC offer fits. Verify the refusal and no Paid event. The probe never broadcasts. Escrow remains in the mandate until spent or refunded through the contract.
 
 Never resend a payment with uncertain broadcast status. Check BaseScan and the agent history first. Redis keeps a reservation for each run beyond the maximum mandate lifetime.
+
+</details>
+
+## Project structure
+
+```text
+apps/web          Next.js app: landing page, dashboard, API routes, workflow
+packages/engine   Agents, mandate checks, vendor registry, Slack cards
+contracts         The three Solidity contracts
+docs              Pitch deck, Slack manifest, demo video, diagrams
+scripts           Read-only vendor registry check
+vendor-cards.json Signed wallet proofs for the demo vendors
+```
+
+The isometric diagrams were made with [FossFLOW](https://grujowmi.github.io/FossFlow/). To edit one, open [`architecture.json`](docs/diagrams/architecture.json) or [`purchase-flow.json`](docs/diagrams/purchase-flow.json) from its menu.

@@ -85,7 +85,7 @@ export async function createMandate(input: TaskInput, owner: string, provider: E
   if (owner !== account || account === config.agent) throw new Error("Use the connected owner wallet, distinct from the agent.");
   const token = { address: config.token, abi: erc20Abi };
   const budget = BigInt(task.budget);
-  if (await client.readContract({ ...token, functionName: "balanceOf", args: [account] }) < budget) throw new Error("Not enough MockUSDC for this budget.");
+  if (await client.readContract({ ...token, functionName: "balanceOf", args: [account] }) < budget) throw new Error("Not enough USDC for this budget.");
   if (await client.readContract({ ...token, functionName: "allowance", args: [account, config.mandate] }) < budget) {
     const hash = await wallet.writeContract({ ...token, account, functionName: "approve", args: [config.mandate, budget] });
     show(hash);
