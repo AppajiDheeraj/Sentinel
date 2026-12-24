@@ -2,7 +2,8 @@
 
 // NFT receipt card and review. Layout and look live here and under ".receipt" in dashboard.css.
 import { PaymentCard } from "./PaymentCard";
-import { Loader, RotateCw, Star } from "lucide-react";
+import { Loader, Star } from "lucide-react";
+import { DeliveryTicket } from "./DeliveryTicket";
 import { useState } from "react";
 import { sellers } from "@sentinel/engine/sellers";
 import { TIERS, type Tier } from "@sentinel/engine/trust";
@@ -20,59 +21,26 @@ export function ReceiptCard({ receipt, tier, busy, onAction }: {
 }) {
   const vendor = sellers.find((entry) => entry.id === receipt.sellerId)?.name ?? receipt.sellerId;
   const minted = receipt.mint === "minted";
-  const [flipped, setFlipped] = useState(false);
 
   if (receipt.payment) return <PaymentCard receipt={receipt} vendor={vendor} />;
 
-  // Tilt towards the pointer. CSS ignores the variables when motion is reduced.
-  const tilt = (e: React.PointerEvent<HTMLDivElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty("--rx", `${((e.clientY - box.top) / box.height - 0.5) * -14}deg`);
-    e.currentTarget.style.setProperty("--ry", `${((e.clientX - box.left) / box.width - 0.5) * 14}deg`);
-  };
-  const settle = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.style.removeProperty("--rx");
-    e.currentTarget.style.removeProperty("--ry");
-  };
-
   return (
-    <div className="card tile receipt">
-      <div className="nft-stage" onPointerMove={tilt} onPointerLeave={settle}>
-        <button type="button" className="nft" data-flipped={flipped || undefined} data-minted={minted || undefined}
-          onClick={() => setFlipped((f) => !f)} aria-pressed={flipped} aria-label={`Flip ${receipt.name}`}>
-          <span className="nft-face" aria-hidden={flipped}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- a plain SVG, the same file the NFT metadata names */}
-            <img src={receipt.image} alt={`${vendor} mascot`} width={96} height={96} />
-          </span>
-          <span className="nft-face nft-back" aria-hidden={!flipped}>
-            <span>{vendor}</span>
-            <strong>{formatUsdc(receipt.amount)}</strong>
-            <span>{receipt.description}</span>
-            <span className="mono">{receipt.tokenId ?? "Not minted yet"}</span>
-          </span>
-        </button>
-      </div>
-      <div className="receipt-head">
-        <h3 className="tile-title">{receipt.name}</h3>
-        <span className={`status-pill ${minted ? "success" : "neutral"}`}>{minted ? "Minted (simulated)" : "Waiting to mint"}</span>
-      </div>
-      <p className="tile-text"><RotateCw size={12} aria-hidden /> Tap the art to flip it.</p>
-      <dl className="facts">
-        <div><dt>Item</dt><dd>{receipt.description}</dd></div>
-        <div><dt>Vendor</dt><dd>{vendor}</dd></div>
-        <div><dt>Tier at approval</dt><dd>{TIERS[receipt.tier].label}</dd></div>
-        <div><dt>Amount</dt><dd>{formatUsdc(receipt.amount)}</dd></div>
-        <div><dt>Approved</dt><dd>{new Date(receipt.approvedAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
-        <div><dt>Contract check</dt><dd>{receipt.contract === "passed" ? "Passed (simulation)" : "Unavailable"}</dd></div>
-      </dl>
-      {!minted && <button className="btn primary" disabled={busy} onClick={() => onAction("mint")}>
-        {busy && <Loader size={14} className="spin" />} Mint NFT (simulated)
-      </button>}
-      <ReviewForm receipt={receipt} vendor={vendor} busy={busy} onAction={onAction} />
-      <div className="receipt-foot">
-        {tier !== undefined && <span className={`status-pill ${TIERS[tier].tone}`}>Now {TIERS[tier].label}</span>}
-      </div>
-    </div>
+    <section className="receipt">
+      <DeliveryTicket id={receipt.id} mascot={receipt.sellerId} paidAt={receipt.approvedAt} state={busy && !minted ? "pending" : minted ? "minted" : "waiting"} art={receipt.image} vendor={vendor}
+        title={receipt.description} amount={formatUsdc(receipt.amount)} tokenId={receipt.tokenId} network="Simulation · no USDC moved" links={[]}
+        rows={[
+          ["Receipt", receipt.name],
+          ["Tier at approval", TIERS[receipt.tier].label],
+          ["Approved", new Date(receipt.approvedAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })],
+          ["Contract check", receipt.contract === "passed" ? "Passed (simulation)" : "Unavailable"],
+          ...(tier !== undefined && tier !== receipt.tier ? [["Tier now", TIERS[tier].label] as [string, string]] : []),
+        ]}>
+        {!minted && <button className="btn primary" disabled={busy} onClick={() => onAction("mint")}>
+          {busy && <Loader size={14} className="spin" />} Mint delivery NFT
+        </button>}
+        <ReviewForm receipt={receipt} vendor={vendor} busy={busy} onAction={onAction} />
+      </DeliveryTicket>
+    </section>
   );
 }
 

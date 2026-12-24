@@ -65,3 +65,10 @@ button.secondary { background: transparent; border-color: var(--line); color: va
 .wordmark { display: inline-flex; align-items: center; gap: .65rem; }
 .wordmark img { filter: invert(1); }
 .site-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1.25rem; }
+
+.owner-address { color: var(--muted); overflow-wrap: anywhere; font-size: .87rem; }
+.wallet-actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; }
+.agent-import { margin-top: 1.25rem; display: grid; gap: .65rem; justify-items: start; }
+.agent-import .note { margin: 0; }
+.agent-import input { width: 100%; padding: .65rem; font: inherit; color: inherit; border: 1px solid #666; border-radius: .5rem; background: var(--background); }
+.slack-settings { margin-top: 1rem; }

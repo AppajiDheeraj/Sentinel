@@ -57,5 +57,6 @@ test("preflight only reads the contract and reports its verdict", async (t) => {
     reason = code;
     assert.match(await checkMandate(quote), message);
   }
-  assert.deepEqual(calls, Array(11).fill(["eth_chainId", "eth_call"]).flat());
+  // The network is verified once per RPC URL; every preflight after that is a single read.
+  assert.deepEqual(calls, ["eth_chainId", ...Array(11).fill("eth_call")]);
 });

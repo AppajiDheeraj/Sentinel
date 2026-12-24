@@ -1,16 +1,17 @@
 import { resumeHook } from "workflow/api";
 import { approvalKey, type TaskProgress } from "@sentinel/engine/slack";
 import { api, dashboard, DashboardError, threadId } from "../../../../../server/dashboard";
-import { progressKey, readTask } from "../../../../../server/tasks";
+import { ownedTask, progressKey, readTask } from "../../../../../server/tasks";
 
 type Context = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Context) {
   return api(async () => {
-    const { bot, channel } = await dashboard();
-    const id = threadId((await params).id, channel);
+    const { bot, wallet } = await dashboard();
+    const id = threadId((await params).id);
     const { runId, approve } = await request.json() as { runId?: unknown; approve?: unknown };
     if (typeof runId !== "string" || typeof approve !== "boolean") throw new DashboardError("Choose Approve or Reject.", 422);
+    await ownedTask(bot, id, wallet);
     const task = await readTask(bot, id);
     if (!task?.log.some(entry => entry.kind === "run" && entry.id === runId)) throw new DashboardError("Run not found.", 404);
     const store = bot.getState();

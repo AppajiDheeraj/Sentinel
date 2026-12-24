@@ -74,7 +74,7 @@ export function Menu() {
               Wallet
             </Link>
             <Link href="/dashboard" className="button is-accent">
-              Get Started
+              Dashboard
             </Link>
           </div>
         </div>
@@ -121,7 +121,7 @@ export function Menu() {
                   Wallet
                 </Link>
                 <Link href="/dashboard" className="button is-accent">
-                  Get Started
+                  Dashboard
                 </Link>
               </div>
             </div>

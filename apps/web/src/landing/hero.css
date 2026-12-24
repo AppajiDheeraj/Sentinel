@@ -64,3 +64,23 @@
 @media (prefers-reduced-motion: reduce) {
   .pill-word > span { animation: none; }
 }
+
+.hero { position: relative; isolation: isolate; overflow: clip; }
+.hero .ascii-backdrop {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  left: 50%;
+  top: 220px;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  color: #626576;
+  opacity: .5;
+  text-align: left;
+  font: clamp(7px, 1.2vw, 15px)/1 ui-monospace, monospace;
+  mask-image: radial-gradient(ellipse, transparent 28%, black 62%, transparent 82%);
+}
+.hero-actions { flex-wrap: wrap; }
+.hero-actions button { cursor: pointer; font-family: inherit; }
+.hero-actions .wallet-auth-message { flex: 0 0 100%; text-align: center; font-size: .9rem; }

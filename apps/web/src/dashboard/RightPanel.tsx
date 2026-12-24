@@ -29,7 +29,8 @@ function busyAgents(detail?: TaskDetail): AgentId[] {
   return latest.quote ? ["negotiator", "guardian"] : ["planner", "scout"];
 }
 
-export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, onClose }: {
+export function RightPanel({ account, mode, detail, vendors, onMode, onCreate, onUpdate, onClose, onVendor, onVendors }: {
+  account: string;
   mode: PanelMode;
   detail?: TaskDetail;
   vendors: VendorRecord[];
@@ -37,10 +38,15 @@ export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, 
   onCreate: (input: TaskInput) => Promise<void>;
   onUpdate: (input: TaskInput) => Promise<void>;
   onClose: () => void;
+  onVendor: (id: string) => void;
+  onVendors: () => void;
 }) {
   const [dot, label] = presence(detail);
   const busy = busyAgents(detail);
   const task = detail?.task;
+  const taskVendors = sellers.filter(seller => vendors.some(v => v.id === seller.id)
+    || task?.vendors.some(vendor => vendor.wallet.toLowerCase() === seller.wallet)
+    || Object.values(detail?.runs ?? {}).some(run => run.offer?.sellerId === seller.id));
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (window.matchMedia("(max-width: 1180px)").matches) closeButton.current?.focus();
@@ -55,15 +61,15 @@ export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, 
       <div className="panel-hero">
         <AgentAvatar id="sentinel" size={72} working={busy.length > 0} asleep={!detail || dot === "muted"} />
         <div className="panel-name">Task details</div>
-        <div className="presence"><span className={`dot ${dot}`} /> {label}</div>
+        <div className="presence"><span className={`dot ${dot}`} /> {detail?.status ?? label}</div>
       </div>
 
       {mode === "create" || (mode === "edit" && task) ? (
         <>
           <div className="panel-section">{mode === "create" ? "New task" : "Edit task"}</div>
           <div className="panel-form">
-            <TaskForm key={mode + (detail?.id ?? "")} vendors={vendors} task={mode === "edit" ? task : undefined} onSubmit={mode === "create" ? onCreate : onUpdate}
-              onCancel={mode === "edit" || detail ? () => onMode("view") : undefined} />
+            <TaskForm account={account} key={mode + (detail?.id ?? "")} vendors={vendors} task={mode === "edit" ? task : undefined} onSubmit={mode === "create" ? onCreate : onUpdate}
+              onCancel={mode === "edit" || detail ? () => onMode("view") : undefined} onSeeVendors={mode === "create" ? onVendors : undefined} />
           </div>
         </>
       ) : task ? (
@@ -79,24 +85,25 @@ export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, 
               <div><dt>Tier 2 limit</dt><dd>{formatUsdc(task.tier2Budget ?? task.budget)}</dd></div>
               {!task.trustedOnly && <div><dt>Tier 1 limit</dt><dd>{formatUsdc(task.tier1Budget ?? task.budget)}</dd></div>}
               <div><dt>Total budget</dt><dd>{formatUsdc(task.budget)}</dd></div>
+              <div><dt>Maximum per payment</dt><dd>{formatUsdc(task.cap)}</dd></div>
               {task.creationHash && <a href={"https://sepolia.basescan.org/tx/" + task.creationHash}>Creation on BaseScan</a>}
               <div><dt>Allowed payments</dt><dd>{task.count}</dd></div>
               <div><dt>Active until</dt><dd>{new Date(task.expiresAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
-              {task.autoPayLimit && <div><dt>Automatic limit</dt><dd>{formatUsdc(task.autoPayLimit)}</dd></div>}
+              <div><dt>Automatic limit</dt><dd>{task.autoPayLimit ? formatUsdc(task.autoPayLimit) : "Manual review"}</dd></div>
               <div><dt>Mandate ID</dt><dd>{task.mandateId || "Server default"}</dd></div>
             </dl>
             {task.buyer && task.mandateId && <RefundPanel key={task.mandateId} id={task.mandateId} buyer={task.buyer} />}
           </div>
 
           <div className="panel-section panel-section-row">
-            Vendors <span className="tag">{vendors.length}</span>
+            Vendors <span className="tag">{taskVendors.length}</span>
           </div>
           <ul className="panel-group vendor-list">
-            {sellers.filter(s => vendors.some(v => v.id === s.id)).map((seller) => <SellerAgent key={seller.id} seller={seller} tier={vendors.find((v) => v.id === seller.id)?.tier} />)}
+            {taskVendors.map(seller => <SellerAgent key={seller.id} seller={seller} onOpen={() => onVendor(seller.id)} tier={vendors.find(v => v.id === seller.id)?.tier} />)}
           </ul>
-          <a className="btn secondary panel-link" href={detail.slackUrl} target="_blank" rel="noreferrer">
+          {detail.slackUrl && <a className="btn secondary panel-link" href={detail.slackUrl} target="_blank" rel="noreferrer">
             Open thread in Slack <ExternalLink size={14} />
-          </a>
+          </a>}
         </>
       ) : (
         <div className="panel-empty">Pick a task thread, or create one.</div>
@@ -122,12 +129,16 @@ export function RightPanel({ mode, detail, vendors, onMode, onCreate, onUpdate, 
 }
 
 /** A demo vendor and its A2A seller agent: mascot, trust tier, wallet, and Agent Card. */
-function SellerAgent({ seller, tier }: { seller: (typeof sellers)[number]; tier?: Tier }) {
+function SellerAgent({ seller, tier, onOpen }: { seller: (typeof sellers)[number]; tier?: Tier; onOpen: () => void }) {
   return (
     <li className="vendor-row seller-agent">
       <span className="vendor-tile"><AgentAvatar id={seller.id} size={28} /></span>
       <div className="vendor-main">
-        <div className="vendor-name">{seller.name} {tier !== undefined && <span className={`status-pill ${TIERS[tier].tone}`}>{TIERS[tier].label}</span>}</div>
+        <div className="vendor-name"><a href={`/dashboard?vendor=${seller.id}`} onClick={event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          onOpen();
+        }}>{seller.name}</a> {tier !== undefined && <span className={`status-pill ${TIERS[tier].tone}`}>{TIERS[tier].label}</span>}</div>
         <div className="vendor-wallet" title={seller.wallet}>{seller.walletLabel} · <span className="mono">{shortWallet(seller.wallet)}</span></div>
         <div className="seller-meta">
           <span className="seller-proto">A2A 1.0 · JSON-RPC</span>

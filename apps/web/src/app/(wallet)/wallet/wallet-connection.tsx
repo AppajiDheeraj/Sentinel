@@ -1,62 +1,77 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { call } from "../../../dashboard/api";
 
-import { WalletPicker } from "../../../WalletPicker";
-import type { WalletOption } from "../../../wallets";
-
-function firstAddress(accounts: unknown) {
-  const address = Array.isArray(accounts) ? accounts[0] : undefined;
-  return typeof address === "string" && /^0x[0-9a-f]{40}$/i.test(address) ? address : undefined;
-}
+type Agent = { address?: string; demo?: string };
 
 export function WalletConnection() {
-  const [address, setAddress] = useState<string>();
-  const [selected, setSelected] = useState<WalletOption>();
-  const [choosing, setChoosing] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState("");
+  const [agent, setAgent] = useState<Agent>();
+  const [linked, setLinked] = useState<boolean>();
+  const [importing, setImporting] = useState(false);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!address) return;
-    const wallet = selected?.provider;
-    const accountChanged = (accounts: unknown) => setAddress(firstAddress(accounts));
-    wallet?.on?.("accountsChanged", accountChanged);
-    return () => wallet?.removeListener?.("accountsChanged", accountChanged);
-  }, [address, selected]);
-
-  async function connect(option: WalletOption) {
-    setChoosing(false);
-    const wallet = option.provider;
-    setSelected(option);
-    setPending(true);
-    setMessage("");
+    call<Agent>("/api/account/agent").then(setAgent).catch(e => setError(e.message));
+    call<{ linked: boolean }>("/api/account/slack").then(result => setLinked(result.linked)).catch(e => setError(e.message));
+  }, []);
+  const save = async (action: "create" | "connect") => {
+    setBusy(true);
+    setError("");
     try {
-      const account = firstAddress(await wallet.request({ method: "eth_requestAccounts" }));
-      if (account) setAddress(account);
-      else setMessage("The wallet did not share an account.");
-    } catch {
-      setMessage("The wallet connection was canceled or could not be completed.");
+      const next = await call<Agent>("/api/account/agent", { method: "POST", body: {
+        action, ...(action === "connect" ? { privateKey: key.trim() } : {}),
+      } });
+      setAgent(next);
+      setImporting(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the agent wallet.");
     } finally {
-      setPending(false);
+      setKey("");
+      setBusy(false);
     }
-  }
+  };
 
-  return (
+  return <>
     <section className="wallet-panel" aria-labelledby="wallet-heading">
       <div className="wallet-heading">
-        <h2 id="wallet-heading">Browser wallet</h2>
-        <span className={address ? "connected" : "connection-state"}>{address ? "Connected" : "Disconnected"}</span>
+        <h2 id="wallet-heading">Agent wallet</h2>
+        <span className={agent?.address ? "connected" : "connection-state"}>
+          {agent?.address ? "Ready" : agent?.demo ? "Shared demo agent available" : agent ? "Setup required" : "Loading…"}
+        </span>
       </div>
-      <div className="account" aria-live="polite">
-        <span>{address ? selected?.name : "Wallet address"}</span>
-        {address ? <code>{address}</code> : <p>Connect to view your public address.</p>}
-      </div>
-      {message && <p className="feedback" role="status">{message}</p>}
-      {address
-        ? <button className="secondary" type="button" onClick={() => setAddress(undefined)}>Disconnect from this page</button>
-        : <button type="button" disabled={pending} onClick={() => setChoosing(true)}>{pending ? "Check your wallet…" : "Connect wallet"}</button>}
-      {choosing && <WalletPicker onSelect={connect} onCancel={() => setChoosing(false)} />}
+      {agent?.address ? <div className="account">
+        <span>Base Sepolia address</span>
+        <code>{agent.address}</code>
+        <p>This agent pays the transaction fees for your purchases. When it runs low, Sentinel asks your wallet to send it a little Base Sepolia ETH as you create a task.</p>
+        <p><a href={`https://sepolia.basescan.org/address/${agent.address}`} target="_blank" rel="noreferrer">View on BaseScan</a></p>
+      </div> : <>
+        {agent?.demo && <div className="account"><span>Shared demo agent address</span><code>{agent.demo}</code></div>}
+        <div className="wallet-actions">
+          <button type="button" disabled={!agent || busy} onClick={() => save("create")}>Create agent wallet</button>
+          <button className="secondary" type="button" disabled={!agent || busy} aria-expanded={importing} onClick={() => {
+            setImporting(!importing);
+            setKey("");
+          }}>Connect agent wallet</button>
+        </div>
+        {importing && <form className="agent-import" onSubmit={event => { event.preventDefault(); void save("connect"); }}>
+          <label htmlFor="agent-key">Dedicated testnet agent private key</label>
+          <p className="note" id="agent-key-note">Use a separate Base Sepolia wallet. Sentinel stores this key to sign payments for your mandates.</p>
+          <input id="agent-key" type="password" required value={key} onChange={event => setKey(event.target.value)}
+            autoComplete="off" spellCheck={false} maxLength={66} aria-describedby="agent-key-note" />
+          <button type="submit" disabled={busy}>{busy ? "Saving…" : "Connect"}</button>
+        </form>}
+      </>}
+      {!importing && busy && <p role="status">Saving the agent wallet…</p>}
+      {error && <p className="feedback" role="alert">{error}</p>}
     </section>
-  );
+    <section className="wallet-panel slack-settings" aria-labelledby="slack-heading">
+      <h2 id="slack-heading">Slack</h2>
+      <p className="note">{linked === undefined ? "Checking link status…" : linked
+        ? "This wallet receives task threads and approvals in a private Sentinel conversation."
+        : "Open Sentinel Home in Slack and choose Link wallet to receive your tasks and approvals there."}</p>
+    </section>
+  </>;
 }

@@ -44,7 +44,7 @@ export function taskCard(task: Task, owner: string) {
   const expires = Math.floor(task.expiresAt / 1000);
   const fallback = new Date(task.expiresAt).toISOString().slice(0, 16).replace("T", " ") + " UTC";
   return Card({
-    title: "Task ready",
+    title: task.buyer ? "Purchase mandate" : "Purchasing task",
     children: [
       CardText(slackText(task.description)),
       taskLimits(task, "Active until", `<!date^${expires}^{date_short_pretty} at {time}|${fallback}>`),
@@ -52,20 +52,33 @@ export function taskCard(task: Task, owner: string) {
         ? `*Buying from Tier 2 vendors only*\nTier 2 budget: ${usdc(task.tier2Budget ?? task.budget)}`
         : `*Buying from Tier 2 and Tier 1 vendors*\nTier 2 budget: ${usdc(task.tier2Budget ?? task.budget)} · Tier 1 budget: ${usdc(task.tier1Budget ?? task.budget)}`),
       CardText(task.autoPayLimit ? `Automatic limit: ${usdc(task.autoPayLimit)}.` : "Owner approval is required for eligible offers."),
-      CardText("Use this thread to check purchase status."),
-      Actions([
-        ...(task.tierCaps ? [] : [Button({ id: "sentinel_edit_task", label: "Edit task", visibleTo: [owner] })]),
+      CardText("Reply in this thread with `status` or a question for Sentinel."),
+      ...(!task.buyer ? [Actions([
+        ...(!task.tierCaps ? [Button({ id: "sentinel_edit_task", label: "Edit task", visibleTo: [owner] })] : []),
         Button({ id: "sentinel_delete_task", label: "Delete task", style: "danger", visibleTo: [owner] }),
-      ]),
+      ])] : []),
     ],
   });
 }
 
-export function reviewCard(title: string, summary: string, proposal?: PaymentQuote, link?: { url: string; label: string; owner?: string }) {
+/** Slack renders this in the reader's time zone; the fallback shows where dates are not supported. */
+export function slackDate(at: number) {
+  return `<!date^${Math.floor(at / 1000)}^{date_short_pretty} at {time}|${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC>`;
+}
+
+export function reviewCard(title: string, summary: string, proposal?: PaymentQuote, link?: { url: string; label: string; owner?: string }, offer?: Offer) {
+  const seller = offer && sellers.find(entry => entry.id === offer.sellerId);
   return Card({
     title,
     children: [
-      ...(proposal ? [Fields([
+      ...(offer ? [Fields([
+        Field({ label: "Vendor", value: slackText(seller?.name ?? "Unlisted") }),
+        Field({ label: "Amount", value: usdc(offer.amount) }),
+        Field({ label: "Items", value: `${offer.quantity} × ${products[offer.product]}` }),
+        Field({ label: "Delivery estimate", value: `${offer.deliveryHours} hours` }),
+        Field({ label: "Offer expires", value: slackDate(offer.expiresAt) }),
+        Field({ label: "Mode", value: process.env.SENTINEL_LIVE_PAYMENTS === "true" ? "Base Sepolia" : "Simulation" }),
+      ])] : proposal ? [Fields([
         Field({ label: "Quote amount", value: usdc(proposal.amount) }),
         Field({ label: "Mode", value: process.env.SENTINEL_LIVE_PAYMENTS === "true" ? "Base Sepolia" : "Simulation" }),
       ])] : []),
@@ -95,7 +108,7 @@ export async function editSlackReport(threadId: string, messageId: string, card:
 export async function syncSlackActivity(threadId: string, reportId: string, activity: Activity) {
   const slack = createSlackAdapter();
   const { channel, threadTs } = slack.decodeThreadId(threadId);
-  if (!threadTs || channel.startsWith("D")) return;
+  if (!threadTs) return;
   const payload = slackActivity(activity, process.env.SENTINEL_PUBLIC_URL);
   if (!payload) return;
 
@@ -125,32 +138,37 @@ export function slackThreadLink(threadId: string, messageId?: string) {
 }
 
 export async function requestSlackApproval(
-  owner: string, token: string, task: Task, quote: PaymentQuote, reason: string, taskUrl: string, offer?: Offer,
+  owner: string, token: string, task: Task, quote: PaymentQuote, reason: string, taskUrl: string, offer?: Offer, taskId?: string,
 ) {
   const slack = createSlackAdapter();
   const threadId = await slack.openDM(owner);
   const vendor = task.vendors.find(v => v.wallet.toLowerCase() === quote.payee.toLowerCase());
+  const dashboard = taskId && dashboardTaskUrl(taskId);
   const message = await slack.postMessage(threadId, Card({
     title: `Approve ${usdc(quote.amount)}?`,
     children: [
-      CardText(slackText(offer ? `${offer.quantity} × ${products[offer.product]} from ${sellers.find(seller => seller.id === offer.sellerId)?.name}. Delivery estimate: ${offer.deliveryHours} hours. Offer expires ${new Date(offer.expiresAt).toISOString()}.` : task.description)),
+      CardText(offer ? `*${offer.quantity} × ${products[offer.product]}* from *${slackText(sellers.find(seller => seller.id === offer.sellerId)?.name ?? "an unlisted vendor")}*\nDelivery in about ${offer.deliveryHours} hours · Offer expires ${slackDate(offer.expiresAt)}` : slackText(task.description)),
       Fields([
         Field({ label: "Vendor", value: slackText(vendor?.name ?? "Unlisted wallet") }),
         Field({ label: "Quote amount", value: usdc(quote.amount) }),
+        Field({ label: "Task budget", value: usdc(task.budget) }),
+        Field({ label: "Automatic limit", value: task.autoPayLimit ? usdc(task.autoPayLimit) : "Manual review" }),
       ]),
-      Section([CardText(`*Receiving wallet*\n\`${quote.payee}\`\n\n*Why Sentinel is asking*\n${slackText(reason)}`)]),
+      Section([CardText(`*Why Sentinel is asking*\n${slackText(reason)}\n\n*Receiving wallet*\n\`${quote.payee}\``)]),
       CardText(task.buyer ? "Approval sends test USDC on Base Sepolia." : "Approving runs a contract simulation."),
       Actions([
         Button({ id: "sentinel_approve", value: token, style: "primary", label: `Approve ${usdc(quote.amount)}` }),
         Button({ id: "sentinel_decline", value: token, style: "danger", label: "Reject" }),
-        LinkButton({ url: taskUrl, label: "View task" }),
+        LinkButton({ url: taskUrl, label: "Open task thread" }),
+        ...(dashboard ? [LinkButton({ url: dashboard, label: "Open dashboard" })] : []),
       ]),
     ],
   }));
+  await withStore(store => store.set("sentinel:slack-approval:" + token, { owner, threadId, messageId: message.id }, 30 * 60_000));
   return { threadId, messageId: message.id };
 }
 
-function redisState(url?: string) {
+export function redisState(url?: string) {
   return createRedisState({ url, keyPrefix: "sentinel" });
 }
 
@@ -191,4 +209,9 @@ export async function withStore<T>(use: (store: ReturnType<typeof createRedisSta
   } finally {
     await state.disconnect();
   }
+}
+
+export function dashboardTaskUrl(taskId: string) {
+  const origin = process.env.SENTINEL_PUBLIC_URL?.replace(/\/$/, "");
+  return origin ? `${origin}/dashboard?task=${encodeURIComponent(taskId)}` : undefined;
 }

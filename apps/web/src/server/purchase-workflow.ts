@@ -11,10 +11,12 @@ type Run = {
   task: Task;
   threadId: string;
   messageId: string;
-  owner: string;
+  owner?: string;
   quote?: PaymentQuote;
   token: string;
   purchase?: boolean;
+  /** Set when this run takes over from a refused vendor: the confirmed backup offer and those ranked after it. */
+  fallback?: { offer: Offer; backups: Offer[]; refused: string };
 };
 
 async function plan(task: Task, request: string) {
@@ -44,10 +46,11 @@ guard.maxRetries = 0;
 
 async function postApproval(run: Run, quote: PaymentQuote, risk: string, offer?: Offer) {
   "use step";
+  if (!run.owner || run.threadId.startsWith("slack:web:")) return;
   const { requestSlackApproval, slackThreadLink } = await import("@sentinel/engine/slack");
   const warning = threadRefusal(run.task, quote, Date.now());
   return requestSlackApproval(run.owner, run.token, run.task, quote,
-    [warning, risk].filter(Boolean).join("\n"), slackThreadLink(run.threadId), offer);
+    [warning, risk].filter(Boolean).join("\n"), slackThreadLink(run.threadId), offer, run.threadId);
 }
 
 type Outcome = { title: string; status: RunStatus; summary: string; notes?: AgentNote[]; offer?: Offer; conversation?: Exchange[] };
@@ -91,7 +94,7 @@ async function executeApproved(threadId: string, approvedTask: Task, quote: Paym
   }
   if (contract.status !== "rejected") {
     await withStore(store => createReceipt(store, { id: messageId, taskId: threadId, wallet: quote.payee, amount: quote.amount,
-      description: offer ? `${offer.quantity} × ${products[offer.product]}` : task.description, contract: contract.status }));
+      description: offer ? `${offer.quantity} × ${products[offer.product]}` : task.description, contract: contract.status, account: task.account }));
   }
   const titles = { passed: "Simulation passed", rejected: "Simulation rejected", unavailable: "Simulation unavailable" };
   return { title: titles[contract.status], status: contract.status, summary: contract.message };
@@ -119,9 +122,18 @@ async function report(
   const guardian = outcome.title === "Unapproved recipient" ? outcome.notes?.filter(note => note.agent === "Guardian") : undefined;
   const content = runText([terms, outcome.summary].filter(Boolean).join("\n\n"), guardian);
   await saveTaskProgress(message, { ...outcome, detail: content.slice(0, 250), quote, updatedAt: Date.now() }, approval);
-  await editSlackReport(thread, message, reviewCard(outcome.title, content, quote, button));
-  await syncSlackActivity(thread, message, outcome).catch(error => console.error("Could not update Slack activity", message, error));
+  if (thread.startsWith("slack:web:")) return;
+  const slackMessageId = message.split(":").at(-1)!;
+  await editSlackReport(thread, slackMessageId, reviewCard(outcome.title, runText(outcome.summary, guardian), quote, button, offer)).catch(error => console.error("Could not mirror task status to Slack", message, error));
+  await syncSlackActivity(thread, slackMessageId, outcome).catch(error => console.error("Could not update Slack activity", message, error));
 
+}
+
+async function editApproval(dm: { threadId: string; messageId: string }, thread: string, outcome: Outcome, quote: PaymentQuote) {
+  "use step";
+  const { editSlackReport, reviewCard, slackThreadLink } = await import("@sentinel/engine/slack");
+  await editSlackReport(dm.threadId, dm.messageId, reviewCard(outcome.title, outcome.summary, quote,
+    { url: slackThreadLink(thread), label: "Open task thread" }, outcome.offer)).catch(error => console.error("Could not update Slack approval", error));
 }
 
 async function collectOffers(task: Task, threadId: string) {
@@ -134,9 +146,33 @@ async function collectOffers(task: Task, threadId: string) {
   return negotiatePurchase(task, origin, tiers, spent);
 }
 
-async function checkInvalidOffer(offer: Offer, mandateId?: string) {
+async function keepShortlist(threadId: string, candidates: import("./shortlist").Candidate[]) {
   "use step";
-  const result = await simulatePayment(offer, mandateId);
+  const { withStore } = await import("@sentinel/engine/slack");
+  const { saveShortlist } = await import("./shortlist");
+  await withStore(store => saveShortlist(store, threadId, candidates)).catch(error => console.error("Could not save vendor ranking", threadId, error));
+}
+
+/** A refusal is the contract (or a tier change) saying no to this vendor, not the owner saying no. */
+const refusedByChecks = (outcome: Outcome) => outcome.status === "rejected" || outcome.title === "Blocked by vendor tier";
+
+async function fallBack(run: Run, refused: Offer, outcome: Outcome, backups: Offer[]) {
+  "use step";
+  const { acceptOffer } = await import("./negotiation");
+  const { startFallback } = await import("./requests");
+  const origin = process.env.SENTINEL_A2A_URL || `http://127.0.0.1:${process.env.PORT || 3000}`;
+  for (const [index, next] of backups.entries()) {
+    if (next.expiresAt <= Date.now() + 60_000 || !await acceptOffer(origin, next).catch(() => false)) continue;
+    await startFallback(run, refused, outcome, next, backups.slice(index + 1));
+    return;
+  }
+  await startFallback(run, refused, outcome);
+}
+fallBack.maxRetries = 0;
+
+async function checkInvalidOffer(offer: Offer, mandateId?: string, agent?: string) {
+  "use step";
+  const result = await simulatePayment(offer, mandateId, agent);
   return {
     guardian: `Guardian flagged the unapproved receiving wallet ${offer.payee}.`,
     contract: `Contract simulation: ${result.message}\n\nUSDC moved: 0.`,
@@ -149,9 +185,11 @@ export async function purchaseWorkflow(run: Run) {
 
   const { task, request, threadId, messageId } = run;
   let quote = run.quote;
-  let offer: Offer | undefined;
+  let offer: Offer | undefined = run.fallback?.offer;
+  let backups: Offer[] = run.fallback?.backups ?? [];
   let conversation: Exchange[] | undefined;
-  let contextNotes: AgentNote[] = [];
+  let contextNotes: AgentNote[] = run.fallback ? [{ agent: "Negotiator", text: `${run.fallback.refused} was refused, so Sentinel confirmed the next best offer over A2A.` }] : [];
+  if (offer) quote = offer;
   const unavailable = "Assessment unavailable.";
   const expiredTask: Outcome = { title: "Task expired", status: "expired", summary: "Create a new task to continue." };
   if (run.purchase) {
@@ -160,9 +198,10 @@ export async function purchaseWorkflow(run: Run) {
       await report(threadId, messageId, { title: "Negotiation unavailable", status: "unavailable", summary: "Could not read vendor registry or negotiation state. No payment attempted." });
       return;
     }
-    ({ offer, conversation } = result);
+    ({ offer, conversation, backups } = result);
+    await keepShortlist(threadId, result.candidates);
     const probe = result.invalid[0];
-    const probeVerdict = probe && await checkInvalidOffer(probe, task.mandateId);
+    const probeVerdict = probe && await checkInvalidOffer(probe, task.mandateId, task.agent);
     contextNotes = [
       { agent: "Planner", text: result.purchase
         ? `Source ${result.purchase.quantity} × ${products[result.purchase.product]}.`
@@ -225,23 +264,24 @@ export async function purchaseWorkflow(run: Run) {
       summary: task.buyer ? result.summary : `Automatic simulation within your configured limit. ${result.summary}\n\nUSDC moved: 0.\n\nOrder confirmation: pending payment. Delivery: pending order confirmation.`,
       notes: [...reviewNotes, { agent: "Verifier", text: result.summary }],
     }, quote);
+    if (offer && refusedByChecks(result)) await fallBack(run, offer, result, backups);
     return;
   }
 
   let decision: boolean | "expired";
-  let dm: { threadId: string; messageId: string };
+  let dm: { threadId: string; messageId: string } | undefined;
   {
     using approval = createHook<boolean>({ token: run.token });
     try {
       dm = await postApproval(run, quote, risk, offer);
     } catch {
-      await report(threadId, messageId, { title: "Approval unavailable", status: "unavailable",
-        summary: "Sentinel could not send the private approval request." }, quote);
-      return;
+      // The dashboard can still resume the approval if Slack is temporarily unavailable.
+      dm = undefined;
     }
     await report(threadId, messageId, { title: "Approval needed", status: "approval",
-      summary: offer && task.autoPayLimit ? `This offer is above your automatic limit of ${usdc(task.autoPayLimit)}. Approve or reject it here or in your private Slack message.` : "Approve or reject this offer here or in your private Slack message.",
-      notes: reviewNotes, offer, conversation }, quote, { ...dm, label: "Open private approval", owner: run.owner }, { token: run.token, deadline });
+      summary: [offer && task.autoPayLimit ? `This offer is above your automatic limit of ${usdc(task.autoPayLimit)}.` : "",
+        dm ? "Review the offer in the dashboard or in your private Slack message." : "Review the offer in the dashboard."].filter(Boolean).join(" "),
+      notes: reviewNotes, offer, conversation }, quote, dm && { ...dm, label: "Open private approval", owner: run.owner }, { token: run.token, deadline });
     decision = await Promise.race([
       approval.then(value => value),
       sleep(new Date(deadline)).then(() => "expired" as const),
@@ -258,7 +298,7 @@ export async function purchaseWorkflow(run: Run) {
     const waiting = { ...result, offer, conversation, notes: reviewNotes, summary: `${result.summary}\n\nUSDC moved: 0.` };
     await Promise.all([
       report(threadId, messageId, waiting, quote),
-      report(dm.threadId, dm.messageId, waiting, quote, { threadId, label: "View task" }),
+      dm && editApproval(dm, threadId, waiting, quote),
     ]);
     await sleep(new Date(Math.min(deadline, Date.now() + 30_000)));
     result = await executeApproved(threadId, task, quote, deadline, offer, false, true, messageId);
@@ -270,6 +310,7 @@ export async function purchaseWorkflow(run: Run) {
     notes: [...reviewNotes, ...(summary ? [{ agent: "Verifier" as const, text: summary }] : [])] };
   await Promise.all([
     report(threadId, messageId, receipt, quote),
-    report(dm.threadId, dm.messageId, receipt, quote, { threadId, label: "View task" }),
+    dm && editApproval(dm, threadId, receipt, quote),
   ]);
+  if (offer && refusedByChecks(result)) await fallBack(run, offer, result, backups);
 }
