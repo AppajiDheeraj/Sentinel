@@ -55,13 +55,17 @@ function SpecialistAvatar({ id, size, working, asleep, typing, state, paper: sur
   const [hover, setHover] = useState(false);
   const want: StateId = hover ? "wink" : state ?? (typing ? "thinking" : working ? "orbit" : "idle");
 
+  // Each animated face re-renders 30 times a second. An idle blink at chat-row size is invisible,
+  // so small idle faces draw one frame and only faces with something to show keep the clock.
+  const live = !still && (size >= 32 || !!working || !!typing || hover || state !== undefined);
+
   const engine = useRef<BotEngine>(null);
   engine.current ??= new BotEngine(RAYON, want, SHAPE_BY_ID.get(crew.shape)?.radii ?? null, EXPRESSION_BY_ID.get(asleep ? "somnolent" : "neutre") ?? null);
   const [animatedFrame, setFrame] = useState<BotFrame>(() => engine.current!.sample(0));
-  const staticFrame = useMemo(() => still ? new BotEngine(RAYON, want,
+  const staticFrame = useMemo(() => live ? null : new BotEngine(RAYON, want,
     SHAPE_BY_ID.get(crew.shape)?.radii ?? null,
-    EXPRESSION_BY_ID.get(asleep ? "somnolent" : "neutre") ?? null).sample(0) : null,
-  [want, crew.shape, asleep]);
+    EXPRESSION_BY_ID.get(asleep ? "somnolent" : "neutre") ?? null).sample(0),
+  [live, want, crew.shape, asleep]);
   const frame = staticFrame ?? animatedFrame;
   const clock = useRef(0);
 
@@ -74,7 +78,7 @@ function SpecialistAvatar({ id, size, working, asleep, typing, state, paper: sur
 
   // Animate only while visible on screen.
   useEffect(() => {
-    if (still || !svg.current) return;
+    if (!live || !svg.current) return;
     let stop = () => {};
     // A head start in seconds keeps mascots that mount together from blinking in unison.
     const start = performance.now() / 1000 - phase;
@@ -88,7 +92,7 @@ function SpecialistAvatar({ id, size, working, asleep, typing, state, paper: sur
     });
     io.observe(svg.current);
     return () => (io.disconnect(), stop());
-  }, []);
+  }, [live]);
 
   const dot = (d: BotFrame["dots"][number], key: string) => {
     const fill = d.color ?? (d.depth === undefined ? ink : mixHex(paper, ink, d.depth));

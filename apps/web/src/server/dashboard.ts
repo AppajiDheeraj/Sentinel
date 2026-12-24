@@ -1,35 +1,18 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { keccak256, toHex, type Address } from "viem";
+import { accountStore, slackMember, validToken } from "./accounts";
 
-// The dashboard can approve payments, so only the owner may use it. Slack checks the owner's member ID;
-// the browser proves ownership with SENTINEL_DASHBOARD_PASSWORD, stored as an HMAC in an httpOnly cookie.
-export const sessionCookie = "sentinel_session";
-
-function sessionValue(password: string) {
-  return createHmac("sha256", password).update("sentinel-dashboard-session").digest("base64url");
-}
-
-function same(a: string, b: string) {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-
-export const dashboardConfigured = () => Boolean(process.env.SENTINEL_DASHBOARD_PASSWORD);
-
-export function passwordMatches(input: string) {
-  const password = process.env.SENTINEL_DASHBOARD_PASSWORD;
-  return Boolean(password) && same(sessionValue(input), sessionValue(password!));
-}
-
-export function newSession() {
-  return sessionValue(process.env.SENTINEL_DASHBOARD_PASSWORD!);
-}
+export const sessionCookie = "sentinel_wallet";
+export const challengeCookie = "sentinel_challenge";
+export const sessionSeconds = 7 * 24 * 60 * 60;
+export const cookieOptions = {
+  httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/",
+} as const;
 
 export async function isOwner() {
-  const password = process.env.SENTINEL_DASHBOARD_PASSWORD;
-  const value = (await cookies()).get(sessionCookie)?.value;
-  return Boolean(password && value && same(value, sessionValue(password)));
+  const token = (await cookies()).get(sessionCookie)?.value;
+  if (!validToken(token)) return;
+  return (await accountStore()).get<Address>("sentinel:session:" + token);
 }
 
 export class DashboardError extends Error {
@@ -39,15 +22,17 @@ export class DashboardError extends Error {
 }
 
 export async function requireOwner() {
-  if (!await isOwner()) throw new DashboardError("Sign in to the Sentinel dashboard.", 401);
+  const wallet = await isOwner();
+  if (!wallet) throw new DashboardError("Sign in to the Sentinel dashboard.", 401);
+  return wallet;
 }
 
 /** Resolve the owner's Slack-backed task store for an API request, or throw a response-ready error. */
 export async function dashboard() {
-  await requireOwner();
+  const wallet = await requireOwner();
   const { sentinelSlack } = await import("./slack");
-  const { SLACK_OWNER_USER_ID: owner, SLACK_CHANNEL_ID: channel } = process.env;
-  if (!sentinelSlack || !owner || !channel) {
+  const channel = process.env.SLACK_CHANNEL_ID ?? "web";
+  if (!sentinelSlack) {
     throw new DashboardError("Connect Slack and Redis to use the dashboard. See the README setup steps.", 503);
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,7 +46,7 @@ export async function dashboard() {
   } finally {
     clearTimeout(timer);
   }
-  return { bot: sentinelSlack, owner, channel };
+  return { bot: sentinelSlack, wallet, owner: await slackMember(wallet), channel };
 }
 
 export async function api(handler: () => Promise<unknown>, request?: Request) {
@@ -70,7 +55,7 @@ export async function api(handler: () => Promise<unknown>, request?: Request) {
     if (request && request.method !== "GET" && !request.headers.get("content-type")?.startsWith("application/json")) {
       throw new DashboardError("Send JSON.", 415);
     }
-    return Response.json(await handler() ?? { ok: true });
+    return Response.json(await handler() ?? { ok: true }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof DashboardError) {
       const errors = "errors" in error ? error.errors : undefined;
@@ -81,9 +66,9 @@ export async function api(handler: () => Promise<unknown>, request?: Request) {
   }
 }
 
-/** Slack thread IDs travel in URLs; accept only the configured channel's threads. */
-export function threadId(encoded: string, channel: string) {
-  const id = decodeURIComponent(encoded);
-  if (!new RegExp(`^slack:${channel}:\\d+\\.\\d+$`).test(id)) throw new DashboardError("Task not found.", 404);
+export function threadId(id: string) {
+  if (!/^slack:[A-Za-z0-9]+:\d+\.\d+$/.test(id)) throw new DashboardError("Task not found.", 404);
   return id;
 }
+
+export const mandateScope = (wallet: Address, channel: string) => keccak256(toHex(`sentinel:${channel}:${wallet}`));

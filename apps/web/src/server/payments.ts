@@ -1,14 +1,15 @@
 import { createWalletClient, http, keccak256, parseEventLogs, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
-import { agentAddress, chainClient, contractAddress } from "@sentinel/engine/config";
+import { chainClient, contractAddress } from "@sentinel/engine/config";
 import { activeSellers } from "@sentinel/engine/registry";
 import { mandateAbi, receiptAbi } from "@sentinel/engine/sentinel-abi";
 import { refusals } from "@sentinel/engine/mandate";
 import { sellers } from "@sentinel/engine/sellers";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import type { Store } from "./trust";
-import { createReceipt } from "./trust";
+import { paymentAgentKey } from "./agent-wallet";
+import { createReceipt, updateDelivery } from "./trust";
 
 const explorer = "https://sepolia.basescan.org/tx/";
 const unavailable = (summary: string) => ({ title: "Payment unavailable", status: "unavailable" as const, summary });
@@ -23,6 +24,7 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
   if (!task.buyer || !task.mandateId || !id) return unavailable("Create a wallet-backed task first.");
   let hash: Hex | undefined;
   let attempted = false;
+  let confirmed: string | undefined;
   try {
     const vendor = (await activeSellers(true)).find(v => v.wallet.toLowerCase() === quote.payee.toLowerCase());
     if (!vendor) return unavailable("Vendor is inactive or its wallet proof failed.");
@@ -32,7 +34,8 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     const mandate = BigInt(task.mandateId);
     const amount = BigInt(quote.amount);
     const args = [mandate, vendor.wallet, amount] as const;
-    const agent = agentAddress();
+    const wallet = signer(await paymentAgentKey(task.account, task.agent));
+    const agent = wallet.account.address;
     const terms = await client.readContract({ address, abi: mandateAbi, functionName: "getMandate", args: [mandate] });
     if (terms.owner !== task.buyer || terms.agent !== agent) return unavailable("Mandate owner or agent changed.");
     const [ok, reason] = await client.readContract({ address, abi: mandateAbi, functionName: "checkPayment", args });
@@ -40,10 +43,6 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     const proof = keccak256(toHex(JSON.stringify([taskId, id, task.description, vendor.wallet, quote.amount])));
     const { request } = await client.simulateContract({ address, abi: mandateAbi, functionName: "pay", account: agent, args: [...args, proof] });
     const bad = process.env.SENTINEL_BAD_VENDOR ?? sellers.at(-1)!.name;
-    const seller = vendor.name === bad ? undefined : signer(JSON.parse(process.env.SENTINEL_VENDOR_KEYS ?? "{}")[vendor.name]);
-    if (seller && seller.account.address !== vendor.wallet) return unavailable("Vendor signer mismatch.");
-    const wallet = signer(process.env.SENTINEL_AGENT_PRIVATE_KEY!);
-    if (wallet.account.address !== agent) return unavailable("Agent signer changed.");
     const key = "sentinel:payment:" + taskId + ":" + id;
     const lock = await store.acquireLock(key + ":lock", 30000);
     if (!lock) return unavailable("This payment is already being processed.");
@@ -54,9 +53,15 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     } finally {
       await store.releaseLock(lock);
     }
-    if (Date.now() >= deadline) return unavailable("Approval expired before payment.");
-    attempted = true;
-    hash = await wallet.writeContract({ ...request, account: wallet.account });
+    const signerLock = await store.acquireLock("sentinel:pay-signer:" + agent, 30_000);
+    if (!signerLock) return unavailable("The agent is sending another payment. Request a new approval.");
+    try {
+      if (Date.now() >= deadline) return unavailable("Approval expired before payment.");
+      attempted = true;
+      hash = await wallet.writeContract({ ...request, account: wallet.account });
+    } finally {
+      await store.releaseLock(signerLock).catch(console.error);
+    }
     await store.set(key, hash, 31 * 86400000);
     const tx = await client.waitForTransactionReceipt({ hash, timeout: 90000 });
     if (tx.status !== "success") return unavailable("Payment reverted. " + explorer + hash);
@@ -66,18 +71,36 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     if (!paid) return unavailable("Check the payment event at " + explorer + hash);
     const { paymentId, tier } = paid.args;
     const payment = { paymentId: String(paymentId), hash, buyer: task.buyer, tier: tier as 1 | 2 };
-    await store.set(key, payment, 31 * 86400000);
-    await createReceipt(store, { id, taskId, wallet: vendor.wallet, amount: quote.amount, description: task.description, contract: "passed", payment });
-    if (seller) {
+    confirmed = `Paid ${usdc(quote.amount)} to ${vendor.name}. Payment #${paymentId}. ${explorer}${hash}`;
+    await createReceipt(store, { id, taskId, account: task.account, wallet: vendor.wallet, amount: quote.amount,
+      description: task.description, contract: "passed", payment, delivery: vendor.name === bad ? "skipped" : "pending" });
+    await store.set(key, payment, 31 * 86400000).catch(console.error);
+    if (vendor.name === bad) return { title: "Payment confirmed", status: "paid" as const, summary: confirmed + "\n\nDelivery NFT skipped for this demo vendor." };
+
+    let mintHash: Hex | undefined;
+    let delivery: "pending" | "minted" | "failed" = "pending";
+    try {
+      const seller = signer(JSON.parse(process.env.SENTINEL_VENDOR_KEYS ?? "{}")[vendor.name]);
+      if (seller.account.address !== vendor.wallet) throw new Error("Vendor signer mismatch.");
       const mint = await client.simulateContract({ address: receipt, abi: receiptAbi, functionName: "mintReceipt",
         account: vendor.wallet, args: [paymentId, proof] });
-      const mintHash = await seller.writeContract({ ...mint.request, account: seller.account });
-      await store.set("sentinel:mint:" + id, mintHash, 30 * 86400000);
+      mintHash = await seller.writeContract({ ...mint.request, account: seller.account });
+    } catch {
+      delivery = "failed";
     }
-    return { title: "Payment confirmed", status: "paid" as const,
-      summary: `Paid ${usdc(quote.amount)} to ${vendor.name}. Payment #${paymentId}. ${explorer}${hash}\n\n` +
-        (vendor.name === bad ? "Demo delivery failed. No NFT." : "Delivery NFT submitted.") };
+    await updateDelivery(store, id, delivery, mintHash);
+    if (mintHash) {
+      const minted = await client.waitForTransactionReceipt({ hash: mintHash, timeout: 20_000 }).catch(() => undefined);
+      if (minted) {
+        delivery = minted.status === "success" ? "minted" : "failed";
+        await updateDelivery(store, id, delivery, mintHash);
+      }
+    }
+    const note = { pending: "Delivery NFT pending.", minted: "Delivery NFT minted.", failed: "Delivery NFT failed." }[delivery];
+    return { title: "Payment confirmed", status: "paid" as const, summary: `${confirmed}\n\n${note}${mintHash ? " " + explorer + mintHash : ""}` };
   } catch {
+    if (confirmed) return { title: "Payment confirmed", status: "paid" as const,
+      summary: confirmed + "\n\nReceipt details are temporarily unavailable. Check BaseScan." };
     return unavailable(hash ? `Check payment and delivery for ${usdc(quote.amount)}. Do not resend. ${explorer}${hash}`
       : attempted ? "Broadcast uncertain. Check the agent wallet before taking any action. Do not resend." : "Payment preflight failed. Check the mandate, signer and RPC.");
   }
