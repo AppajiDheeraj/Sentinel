@@ -4,7 +4,7 @@ const columns: [question: string, answer: string][][] = [
     ["What is Sentinel?", "A purchasing assistant run by AI agents. You give it a task, your spending limits and how much you trust vendors. The agents plan, negotiate and check the offer, and a smart-contract mandate decides whether it may be paid."],
     ["What is a mandate?", "Your spending rules, held by the contract: who can be paid, the total budget, the most per payment, how many payments and when it expires."],
     ["Can an agent spend past my limits?", "No. The contract checks the sender, payee, amount, budget, payment count and expiry, and reverts anything outside them. An agent's opinion cannot change that result."],
-    ["Does Sentinel move real money?", "Simulation moves no funds. Live mode uses MockUSDC on Base Sepolia only."],
+    ["Does Sentinel move real money?", "Simulation moves no funds. Live mode uses testnet USDC on Base Sepolia only."],
     ["When do I have to approve?", "When a quote is above your automatic limit. Approve or reject it in the dashboard or your private Slack message. The first decision wins, and a proposal expires within 30 minutes."],
     ["What happens with a suspicious seller?", "Guardian flags it. If the payout address is not eligible, the contract answers VendorNotEligible and nothing moves."],
   ],
