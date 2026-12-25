@@ -38,3 +38,15 @@ export function discoverWallets(browser: Window & { ethereum?: Injected }, updat
   refresh();
   return () => browser.removeEventListener("eip6963:announceProvider", announce);
 }
+
+/**
+ * Report a move to a different account. Wallets also send `disconnect` and an empty account list while changing
+ * network, losing a connection, or locking. Those keep the session, which ends on sign-out or expiry.
+ */
+export function onAccountSwitch(provider: EIP1193Provider, account: string, switched: () => void) {
+  const changed = (accounts: readonly string[]) => {
+    if (accounts[0] && accounts[0].toLowerCase() !== account.toLowerCase()) switched();
+  };
+  provider.on?.("accountsChanged", changed);
+  return () => provider.removeListener?.("accountsChanged", changed);
+}

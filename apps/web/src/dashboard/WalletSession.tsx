@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
-import type { WalletOption } from "../wallets";
+import { onAccountSwitch, type WalletOption } from "../wallets";
 
 type Owner = WalletOption & { account: string };
 const Session = createContext<[Owner | undefined, (owner: Owner | undefined) => void] | null>(null);
@@ -12,19 +12,10 @@ export function WalletSession({ children }: { children: ReactNode }) {
   const [owner, setOwner] = state;
   useEffect(() => {
     if (!owner) return;
-    const clear = () => {
+    return onAccountSwitch(owner.provider, owner.account, () => {
       setOwner(undefined);
       void api.signOut().then(() => window.location.reload()).catch(console.error);
-    };
-    const changed = (accounts: unknown) => {
-      if (!Array.isArray(accounts) || accounts[0]?.toLowerCase() !== owner.account.toLowerCase()) clear();
-    };
-    owner.provider.on?.("accountsChanged", changed);
-    owner.provider.on?.("disconnect", clear);
-    return () => {
-      owner.provider.removeListener?.("accountsChanged", changed);
-      owner.provider.removeListener?.("disconnect", clear);
-    };
+    });
   }, [owner, setOwner]);
   return <Session.Provider value={state}>{children}</Session.Provider>;
 }

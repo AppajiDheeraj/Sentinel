@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
-import { discoverWallets } from "../src/wallets.ts";
+import { discoverWallets, onAccountSwitch } from "../src/wallets.ts";
 
 test("discovery lists announced wallets without connecting to the default", () => {
   const browser = new EventTarget();
@@ -33,4 +34,20 @@ test("discovery supports empty browsers and legacy provider arrays", () => {
   browser.ethereum = { providers: [{ request() {}, isPhantom: true }, { request() {}, isMetaMask: true }] };
   discoverWallets(browser, list => { wallets = list; })();
   assert.deepEqual(wallets.map(w => w.name), ["Phantom", "MetaMask"]);
+});
+
+test("only a switch to another account ends the session", () => {
+  const provider = new EventEmitter();
+  let switches = 0;
+  const stop = onAccountSwitch(provider, "0xABC", () => { switches++; });
+  // Wallets send these while changing network, dropping a connection, or locking.
+  provider.emit("disconnect", { code: 1013 });
+  provider.emit("accountsChanged", []);
+  provider.emit("accountsChanged", ["0xabc"]);
+  assert.equal(switches, 0);
+  provider.emit("accountsChanged", ["0xdef"]);
+  assert.equal(switches, 1);
+  stop();
+  provider.emit("accountsChanged", ["0xdef"]);
+  assert.equal(switches, 1);
 });
