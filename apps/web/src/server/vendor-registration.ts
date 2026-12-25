@@ -16,7 +16,7 @@ import { readAgent, readLink } from "./vendor-catalog";
 export type Registration = Omit<Vendor, "catalog" | "signature"> & {
   proof: NonNullable<VendorFile["proof"]>;
   catalog: { source: Vendor["catalog"]["source"]; url?: string; items: CatalogItem[] };
-  id: string; status: "pending"; createdAt: number;
+  id: string; status: "pending" | "approved" | "rejected"; createdAt: number;
 };
 
 const hour = 3_600_000;

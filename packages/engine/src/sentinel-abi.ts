@@ -32,6 +32,10 @@ export const mandateAbi = parseAbi([
 ]);
 
 export const registryAbi = parseAbi([
+  "function curator() view returns (address)",
+  "function addVendor(address vendor, string name, string agentCard)",
+  "error AlreadyListed()",
+  "error NotCurator()",
   "function activeVendors() view returns (address[] wallets, string[] names, uint8[] tiers)",
   "function tierOf(address vendor) view returns (uint8)",
   "function getVendor(address vendor) view returns ((string name, string agentCard, uint8 tier, uint16 positives, uint16 negatives, bool listed))",
