@@ -229,13 +229,42 @@ The first sign-in creates a dedicated agent wallet for the account. Configure `S
 
 ### 3. Configure the contracts
 
-For a fresh deployment, deploy VendorRegistry(curator), then SentinelMandate(token, registry) with the Base Sepolia USDC address `0x036CbD53842c5426634e7929541eC2318f3dCF7e` as the token, then DeliveryReceipt(mandate, registry, negativeDelaySeconds). The curator must set the receipt contract as the registry reviewer and register the vendor-card wallets and names with their starting tiers. This is external deployment setup. The app never sends admin transactions.
+Use the existing Base Sepolia deployment for local testing. If you need your own deployment, follow the optional steps below first.
 
-In apps/web/.env set SENTINEL_CHAIN_ID=84532, SENTINEL_RPC_URL=https://sepolia.base.org or another Base Sepolia RPC, SENTINEL_TOKEN_ADDRESS to the same USDC address, and SENTINEL_REGISTRY_ADDRESS, SENTINEL_MANDATE_ADDRESS and SENTINEL_RECEIPT_ADDRESS to the respective deployments. For the optional shared demo agent, set SENTINEL_AGENT_PRIVATE_KEY. Set a single-line JSON object SENTINEL_VENDOR_KEYS keyed by the exact vendor names. Keep these server-only. The public agent address is derived. Only simulation uses an optional SENTINEL_MANDATE_ID. Leave SENTINEL_AGENT_ADDRESS blank. Use SENTINEL_A2A_URL for the app origin if loopback is inaccessible.
+1. **Select Base Sepolia.** In `apps/web/.env`, set `SENTINEL_CHAIN_ID=84532` and `SENTINEL_RPC_URL=https://sepolia.base.org`. You can also use another Base Sepolia RPC endpoint.
 
-SENTINEL_LIVE_PAYMENTS=false is the default. Simulations call pay with eth_call against an existing mandate. No tokens move. Set it to true and restart only for testnet transactions. Live mandates are signed in the dashboard. The owner funds escrow at creation and signs reviews. The server agent signs payments. Delivery is a demo fulfillment step immediately after confirmation, signed by the paid vendor. SENTINEL_BAD_VENDOR defaults to Vendor 4, which skips minting. Set it to none for normal fulfillment by all sellers.
+2. **Set the contract addresses.** Copy each address into the corresponding variable in `apps/web/.env`.
 
-Run `node --env-file=apps/web/.env scripts/check-vendors.mjs` from the root for a read-only registry and proof check. Only active vendors matching a local catalog and verified proof can negotiate. The registry determines current tiers. The contract applies a per-payment cap for that tier, a shared total budget, count and expiry. Zero disables Tier 1. A negative review hides a vendor once the registry's demotion threshold is reached.
+   | Contract | Environment variable | Address on BaseScan |
+   | --- | --- | --- |
+   | USDC | `SENTINEL_TOKEN_ADDRESS` | [`0x036CbD53842c5426634e7929541eC2318f3dCF7e`](https://sepolia.basescan.org/address/0x036CbD53842c5426634e7929541eC2318f3dCF7e) |
+   | VendorRegistry | `SENTINEL_REGISTRY_ADDRESS` | [`0x2D701F75d433365e39B3A985Ec1820e2aDC381cd`](https://sepolia.basescan.org/address/0x2D701F75d433365e39B3A985Ec1820e2aDC381cd) |
+   | SentinelMandate | `SENTINEL_MANDATE_ADDRESS` | [`0x7299bc7cc0Cf644ed3Ab105AC32d043C8Fd6ADCa`](https://sepolia.basescan.org/address/0x7299bc7cc0Cf644ed3Ab105AC32d043C8Fd6ADCa) |
+   | DeliveryReceipt | `SENTINEL_RECEIPT_ADDRESS` | [`0x805b4cE6c65fc92F17009780c035CEd85a12B51B`](https://sepolia.basescan.org/address/0x805b4cE6c65fc92F17009780c035CEd85a12B51B) |
+
+3. **Configure the signers.** Set `SENTINEL_VENDOR_KEYS` to a single-line JSON object mapping each exact name in `vendor-cards.json` to its vendor private key. For the optional shared demo agent, set `SENTINEL_AGENT_PRIVATE_KEY`. Keep all keys server-only. Leave `SENTINEL_AGENT_ADDRESS` blank so the app derives it. If loopback is inaccessible, set `SENTINEL_A2A_URL` to the app origin.
+
+4. **Choose the payment mode.**
+   - With `SENTINEL_LIVE_PAYMENTS=false` (default), the app calls `pay` through `eth_call` against an existing mandate. No tokens move. Only this mode uses the optional `SENTINEL_MANDATE_ID`.
+   - With `SENTINEL_LIVE_PAYMENTS=true`, the owner signs the mandate in the dashboard, funds escrow and signs reviews. The agent signs payments. After payment confirmation, the paid vendor signs the delivery NFT mint as part of demo fulfillment.
+
+5. **Choose the delivery behavior.** By default, `SENTINEL_BAD_VENDOR` is `Vendor 4`, which skips minting. Set it to `none` to enable normal fulfillment for all sellers. Restart the app after changing the environment.
+
+6. **Verify the vendors.** Run this read-only check from the repository root.
+
+   ```sh
+   node --env-file=apps/web/.env scripts/check-vendors.mjs
+   ```
+
+   Only active vendors with a matching local catalog entry and verified wallet proof can negotiate. The registry supplies the current tier. The mandate enforces that tier’s per-payment cap, the shared budget, payment count and expiry. A zero Tier 1 cap disables Tier 1 purchases. Negative reviews hide a vendor once the registry’s demotion threshold is reached.
+
+**Optional steps for a fresh deployment**
+
+1. Deploy `VendorRegistry(curator)`.
+2. Deploy `SentinelMandate(token, registry)` using the Base Sepolia USDC address above and your new registry address.
+3. Deploy `DeliveryReceipt(mandate, registry, negativeDelaySeconds)` using the new mandate and registry addresses.
+4. Have the curator set the receipt contract as the registry reviewer and register the names and wallets from `vendor-cards.json` with their starting tiers. The app never sends these admin transactions.
+5. Use your three new contract addresses in step 2 above. Keep the same USDC address.
 
 ### 4. Test it on Base Sepolia
 
