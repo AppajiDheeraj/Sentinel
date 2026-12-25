@@ -1,0 +1,160 @@
+.reg { display: grid; grid-template: "head side" auto "form side" 1fr / minmax(0, 7fr) minmax(0, 5fr); gap: 40px 64px; max-width: 1200px; margin: 0 auto; padding: 128px 20px 96px; }
+.reg :focus-visible { outline-color: var(--accent); }
+.reg a:not(.button) { text-decoration: underline; text-underline-offset: 3px; }
+
+.reg-head { grid-area: head; }
+.reg h1 { font-size: clamp(44px, 6vw, 80px); font-weight: 700; line-height: 1; letter-spacing: -0.055em; text-wrap: balance; overflow-wrap: anywhere; }
+.reg-head p { max-width: 30em; margin-top: 16px; font-size: 19px; line-height: 1.4; color: #d6d6d6; }
+
+.reg-form { grid-area: form; min-width: 0; color-scheme: dark; }
+/* Keep a focused field clear of the fixed menu. */
+.reg-form :is(input, textarea) { scroll-margin-block: 130px 80px; }
+/* The zero minimum lets long code scroll inside its box instead of widening the page. */
+.reg-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; padding: 36px 0 44px; border: 0; border-top: 1px solid #303030; }
+/* A floated legend sits inside the fieldset's padding instead of on its border. */
+.reg-form legend { float: left; font-size: 26px; font-weight: 700; line-height: 1.1; letter-spacing: -0.04em; }
+.reg-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 16px; }
+
+.reg-field { display: flex; flex-direction: column; min-width: 0; }
+.reg-label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 16px; }
+.reg-label label { font-weight: 600; }
+.reg-label span { font-weight: 400; color: #a9a9a9; font-variant-numeric: tabular-nums; }
+.reg-form :is(input:not([type="checkbox"], [type="radio"]), textarea) { width: 100%; min-height: 50px; padding: 12px 14px; border: 1px solid #636363; border-radius: 6px; background: #141414; color: var(--paper); font: inherit; font-size: 17px; line-height: 1.4; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+/* The ring hugs the field, so the border and the focus state read as one shape. */
+.reg-form :is(input:not([type="checkbox"], [type="radio"]), textarea):focus-visible { border-color: var(--accent); outline: 2px solid transparent; box-shadow: 0 0 0 3px #a1ff6238; }
+.reg-form textarea { display: block; resize: vertical; }
+.reg-form ::placeholder { color: #8f8f8f; }
+.reg-form input.is-code:not([type="checkbox"], [type="radio"]) { font-family: var(--font-mono), monospace; font-size: 16px; letter-spacing: -0.02em; }
+.reg-form :is(input, textarea)[aria-invalid="true"] { border-color: #ff8a7e; }
+.reg-form :is(input:not([type="checkbox"], [type="radio"]), textarea)[aria-invalid="true"]:focus-visible { border-color: #ff8a7e; box-shadow: 0 0 0 3px #ff8a7e38; }
+.reg-unit { position: relative; }
+.reg-form .reg-unit input { padding-right: 62px; font-variant-numeric: tabular-nums; }
+.reg-unit span { position: absolute; inset: 0 14px 0 auto; display: grid; place-items: center; font-size: 15px; color: #a9a9a9; pointer-events: none; }
+
+.reg-form input:is([type="checkbox"], [type="radio"]) { appearance: none; flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: 1px 0 0; border: 1.5px solid #7c7c7c; border-radius: 5px; background: #141414; cursor: inherit; transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.16s var(--ease-out); }
+.reg-form input:is([type="checkbox"], [type="radio"])::before { content: ""; width: 12px; height: 12px; background: var(--ink); clip-path: polygon(14% 47%, 0 62%, 40% 100%, 100% 20%, 85% 7%, 39% 69%); opacity: 0; transform: scale(0.8); transition: opacity 0.12s ease, transform 0.16s var(--ease-out); }
+.reg-form input:is([type="checkbox"], [type="radio"]):checked { border-color: var(--accent); background: var(--accent); }
+.reg-form input:is([type="checkbox"], [type="radio"]):checked::before { opacity: 1; transform: none; }
+.reg-form label:active input:is([type="checkbox"], [type="radio"]) { transform: scale(0.92); }
+.reg-hint { max-width: 38em; font-size: 15px; line-height: 1.45; color: #bdbdbd; }
+.reg-field .reg-hint, .reg-error { margin-top: 7px; }
+.reg-form input[type="radio"], .reg-form input[type="radio"]::before { border-radius: 50%; }
+.reg-form input[type="radio"]::before { width: 8px; height: 8px; clip-path: none; }
+.reg-action { display: flex; gap: 10px; }
+.reg-form .reg-action input { flex: 1; width: 0; }
+.reg-button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 9px; min-width: 132px; min-height: 48px; padding: 0 18px; border: 1px solid #636363; border-radius: 6px; font-size: 16px; font-weight: 600; transition: background-color 0.15s ease, transform 0.16s var(--ease-out); }
+.reg-button:active { transform: scale(0.97); }
+.reg-button[aria-disabled] { cursor: progress; }
+.reg-button .reg-spinner { width: 16px; height: 16px; border-color: #f4f4f440; border-top-color: var(--paper); }
+.reg-found { font-size: 16px; line-height: 1.45; }
+.reg-found:empty { display: none; }
+.reg-found b { overflow-wrap: anywhere; }
+.reg-error { font-size: 15px; line-height: 1.45; color: #ff8a7e; transition: opacity 0.15s var(--ease-out), transform 0.15s var(--ease-out); }
+
+.reg-products { overflow: hidden; border: 1px solid #4a4a4a; border-radius: 6px; background: #141414; }
+.reg-products + .reg-error { margin-top: -12px; }
+.reg-products li + li { border-top: 1px solid #303030; }
+.reg-product, .reg-agree label { display: flex; align-items: center; gap: 14px; line-height: 1.4; cursor: pointer; }
+.reg-product { padding: 16px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; transition: background-color 0.15s ease; }
+/* Clipped by its container, so the focus ring sits inside. */
+.reg-product input:focus-visible { outline-offset: 2px; }
+.reg-fold { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.18s var(--ease-out), opacity 0.12s ease; }
+.reg-fold > div { min-height: 0; overflow: hidden; }
+[data-open="true"] > .reg-fold { grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 0.24s var(--ease-out), opacity 0.2s ease; }
+.reg-product small { display: block; margin-top: 2px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: #bdbdbd; }
+/* The panel lines up with the option's text. Its padding leaves room for focus rings, which the fold would clip. */
+.reg-panel { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 16px; padding: 4px 16px 20px 52px; }
+.reg-panel > :is(.reg-field, .reg-item, .reg-listed) { width: 100%; }
+.reg-item { display: grid; gap: 14px; min-width: 0; }
+.reg-item + .reg-item { padding-top: 18px; border-top: 1px solid #303030; }
+.reg-item-name { display: flex; align-items: flex-start; gap: 10px; }
+.reg-item-name .reg-field { flex: 1; }
+.reg-remove { min-height: 48px; margin-top: 30px; padding: 0 10px; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+.reg-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.reg-listed { max-height: 232px; overflow-y: auto; border: 1px solid #303030; border-radius: 6px; }
+.reg-listed li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 14px; font-size: 16px; font-variant-numeric: tabular-nums; }
+.reg-listed li span { min-width: 0; overflow-wrap: anywhere; }
+.reg-listed li span + span { flex: none; color: #bdbdbd; }
+.reg-format summary { width: fit-content; padding: 6px 0; font-size: 16px; font-weight: 600; cursor: pointer; }
+.reg-format p { max-width: 38em; margin: 6px 0 12px; font-size: 15px; line-height: 1.5; color: #bdbdbd; }
+.reg-format code { font-family: var(--font-mono), monospace; font-size: 14px; color: var(--paper); }
+.reg-format pre { overflow-x: auto; padding: 14px 16px; border: 1px solid #303030; border-radius: 6px; background: #141414; font-family: var(--font-mono), monospace; font-size: 14px; line-height: 1.55; }
+.reg-listing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.reg-listing .reg-label { font-size: 15px; }
+.reg-agree label { min-height: 44px; padding: 8px 0; font-size: 16px; }
+.reg-agree .reg-error { margin: 0 0 8px 36px; }
+.reg-agree + .reg-agree { margin-top: -16px; }
+
+.reg-submit { padding-top: 8px; }
+.reg-submit p { margin-bottom: 12px; font-size: 16px; color: #ff8a7e; }
+.reg-submit p:empty { display: none; }
+.reg-submit .button { width: 100%; height: 54px; }
+.reg-submit .button { gap: 10px; }
+.reg-submit .button[aria-disabled] { cursor: progress; }
+.reg-submit .button[aria-disabled]:active { transform: none; }
+.reg-spinner { width: 18px; height: 18px; border: 2px solid #19191940; border-top-color: var(--ink); border-radius: 50%; animation: reg-spin 0.6s linear infinite; }
+@keyframes reg-spin { to { transform: rotate(1turn); } }
+
+.reg-side { grid-area: side; position: sticky; top: 98px; align-self: start; display: grid; gap: 28px; min-width: 0; }
+.reg-card { padding: 22px 24px 20px; border-radius: 6px; background: var(--paper); color: var(--ink); }
+.reg-card header { display: flex; align-items: center; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid #1919191f; font-size: 15px; line-height: 1.35; color: #565353; }
+.reg-card header svg { flex: none; overflow: visible; }
+.reg-card h2 { margin-top: 18px; font-size: 32px; font-weight: 700; line-height: 1.05; letter-spacing: -0.045em; overflow-wrap: anywhere; }
+.reg-tier { width: fit-content; margin-top: 10px; padding: 3px 9px; border-radius: 48px; background: #f0b42940; font-size: 14px; font-weight: 600; }
+.reg-about { margin-top: 14px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.reg-card ul { margin-top: 16px; }
+.reg-card li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid #1919191f; font-size: 16px; font-variant-numeric: tabular-nums; transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out); }
+.reg-card li span { overflow-wrap: anywhere; }
+.reg-card small { grid-column: 1 / -1; font-size: 14px; color: #565353; }
+.reg-wallet { padding-top: 12px; border-top: 1px solid #1919191f; font-size: 15px; color: #565353; }
+.reg-wallet code { font-family: var(--font-mono), monospace; font-size: 14px; color: var(--ink); }
+.reg-card [data-empty] { color: #6d6969; }
+
+.reg-next h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; }
+.reg-next ol { display: grid; gap: 10px; margin-top: 12px; padding-left: 1.3em; font-size: 16px; line-height: 1.45; color: #d6d6d6; }
+
+.reg.is-done { grid-template: "done side" auto / minmax(0, 7fr) minmax(0, 5fr); }
+.reg-done { grid-area: done; }
+.reg-done h1:focus { outline: none; }
+.reg-done p { max-width: 32em; margin-top: 18px; font-size: 18px; line-height: 1.45; color: #d6d6d6; }
+.reg-reference { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 28px; padding: 14px 14px 14px 18px; border: 1px solid #4a4a4a; border-radius: 6px; background: #141414; }
+.reg-reference dt { font-size: 15px; color: #bdbdbd; }
+.reg-reference dd { margin-top: 4px; font-family: var(--font-mono), monospace; font-size: 16px; overflow-wrap: anywhere; user-select: all; }
+.reg-reference button { flex: none; width: 84px; height: 44px; border: 1px solid #636363; border-radius: 4px; font-size: 16px; font-weight: 600; transition: background-color 0.15s ease, transform 0.16s var(--ease-out); }
+.reg-reference button:active { transform: scale(0.97); }
+/* Seen once per vendor, so it can take a moment: the news first, then the reference, then the way out. */
+.reg-done > * { transition: opacity 0.3s var(--ease-out), transform 0.3s var(--ease-out); }
+.reg-done > :nth-child(2) { transition-delay: 0.05s; }
+.reg-done > :nth-child(3) { transition-delay: 0.09s; }
+.reg-done > :nth-child(n + 4) { transition-delay: 0.12s; }
+@starting-style {
+  .reg-error, .reg-card li { opacity: 0; transform: translateY(-4px); }
+  .reg-done > * { opacity: 0; transform: translateY(8px); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .reg-form :is(input:not([type="checkbox"], [type="radio"]), textarea):hover:not(:focus-visible, [aria-invalid="true"]) { border-color: #9a9a9a; }
+  .reg-form label:hover input:is([type="checkbox"], [type="radio"]):not(:checked) { border-color: var(--paper); }
+  .reg-product:hover, .reg-button:hover { background: #1f1f1f; }
+  .reg-reference button:hover { background: #262626; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reg-spinner { animation: none; }
+}
+.reg-done .button { margin-top: 28px; }
+
+/* The preview follows the form once there is no room beside it. */
+@media (max-width: 899px) {
+  .reg, .reg.is-done { display: flex; flex-direction: column; gap: 32px; max-width: 640px; padding: 104px 16px 64px; }
+  .reg-side { position: static; }
+  .reg-head p { font-size: 17px; }
+}
+@media (max-width: 540px) {
+  .reg-row, .reg-listing { grid-template-columns: minmax(0, 1fr); }
+  .reg-action { flex-direction: column; }
+  .reg-form .reg-action input { flex: none; width: 100%; }
+  .reg-panel { padding-left: 16px; }
+}
+/* Too short to keep the whole preview in view. */
+@media (max-height: 860px) {
+  .reg-side { position: static; }
+}

@@ -70,6 +70,7 @@ Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle'
 ### Vendor trust
 
 - **On-chain tiers.** Tier 2 is trusted, Tier 1 is unproven, and Tier 0 never receives an order.
+- **Vendor registration.** Sellers apply at `/vendors/register` with their A2A Agent Card. Sentinel asks the agent for its catalog, or reads a linked JSON file. Applications wait in Redis and cannot receive orders until the registry's curator lists them on-chain.
 - **Delivery NFTs.** The paid vendor mints a receipt to the buyer.
 - **Reviews that count.** A good review moves a Tier 1 vendor to Tier 2. Enough bad reviews drop a vendor to Tier 0. The default threshold is one.
 
@@ -197,7 +198,7 @@ node --env-file=apps/web/.env scripts/check-contracts.mjs
 | Agents | Vercel AI SDK 7, Google Gemini, A2A JavaScript SDK |
 | Workflow | Workflow SDK, for durable steps and approvals |
 | Chat | Chat SDK with the Slack adapter |
-| Data | Redis, for sessions, tasks, receipts, and locks |
+| Data | Redis, for sessions, tasks, receipts, vendor registrations, and locks |
 | Chain | Solidity 0.8.20, OpenZeppelin, viem, Base Sepolia |
 
 <a id="local-development"></a>
@@ -219,7 +220,7 @@ Open [localhost:3000](http://localhost:3000). The landing page works right away.
 
 | To use | Configure |
 | --- | --- |
-| Wallet sign-in | Redis |
+| Wallet sign-in and vendor registration | Redis |
 | The dashboard and Slack | Redis and a Slack app |
 | Plans and conversation | A Gemini API key |
 | Vendors and negotiation | An RPC URL and the contract addresses |

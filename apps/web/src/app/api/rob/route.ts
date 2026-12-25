@@ -1,4 +1,4 @@
-import { api, DashboardError } from "../../../server/dashboard";
+import { api, clientIp, DashboardError } from "../../../server/dashboard";
 import { admit, attackLimit, readArena, rob, type RobEvent } from "../../../server/rob";
 
 export const maxDuration = 60;
@@ -15,8 +15,7 @@ export async function POST(request: Request) {
     const attack = typeof body?.attack === "string" ? body.attack.trim() : "";
     if (!attack) throw new DashboardError("Write your attack first.", 422);
     if (attack.length > attackLimit) throw new DashboardError(`Keep the attack within ${attackLimit} characters.`, 422);
-    const ip = request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
-    started = { arena: await admit(ip), attack, guardian: body?.guardian !== false };
+    started = { arena: await admit(clientIp(request)), attack, guardian: body?.guardian !== false };
   }, request);
   if (!started) return refusal;
 

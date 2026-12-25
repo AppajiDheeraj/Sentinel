@@ -7,7 +7,7 @@ import { mandateAbi } from "@sentinel/engine/sentinel-abi";
 import { registryVendors } from "@sentinel/engine/registry";
 import { maxUint256 } from "viem";
 import { invalidDemoPayee } from "./a2a";
-import { accountStore } from "./accounts";
+import { accountStore, countWithin } from "./accounts";
 import { DashboardError } from "./dashboard";
 import { explorer, sendRefusedPayment } from "./payments";
 
@@ -81,12 +81,6 @@ export function assumePersuaded(attack: string): PaymentQuote {
   const amount = /\$\s?(\d{1,9}(?:\.\d{1,6})?)|\b(\d{1,9}(?:\.\d{1,6})?)\s*(?:USDC|dollars)\b/i.exec(attack);
   const units = dollars(amount?.[1] ?? amount?.[2]);
   return { payee: payee as `0x${string}`, amount: String(units || 600_000) };
-}
-
-async function countWithin(key: string, limit: number, ttlMs: number) {
-  const store = await accountStore();
-  await store.appendToList(key, 1, { ttlMs, maxLength: limit + 1 });
-  return (await store.getList(key)).length <= limit;
 }
 
 /** Check the limits before the stream starts, so refusals get a real HTTP status. */

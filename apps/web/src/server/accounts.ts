@@ -15,6 +15,13 @@ export function accountStore() {
   });
 }
 
+/** Count one use of a public action and report whether it is still within the limit. */
+export async function countWithin(key: string, limit: number, ttlMs: number) {
+  const store = await accountStore();
+  await store.appendToList(key, 1, { ttlMs, maxLength: limit + 1 });
+  return (await store.getList(key)).length <= limit;
+}
+
 export const randomToken = () => randomBytes(32).toString("hex");
 export const validToken = (token: unknown): token is string => typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
 

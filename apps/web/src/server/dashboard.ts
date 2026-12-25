@@ -68,6 +68,8 @@ export async function api(handler: () => Promise<unknown>, request?: Request) {
   }
 }
 
+export const clientIp = (request: Request) => request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+
 export function threadId(id: string) {
   if (!/^slack:[A-Za-z0-9]+:\d+\.\d+$/.test(id)) throw new DashboardError("Task not found.", 404);
   return id;

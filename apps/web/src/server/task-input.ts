@@ -10,8 +10,10 @@ export type TaskInput = {
 };
 
 export class InputError extends DashboardError {
-  constructor(readonly errors: Record<string, string>) {
+  readonly errors: Record<string, string>;
+  constructor(errors: Record<string, string>) {
     super(Object.values(errors)[0] ?? "Check the form.", 422);
+    this.errors = errors;
   }
 }
 

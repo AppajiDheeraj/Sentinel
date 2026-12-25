@@ -7,6 +7,7 @@ export const product: NavLink[] = [
   { label: "Negotiation", href: "/#negotiation" },
   { label: "Payment checks", href: "/#checks", tag: "On-chain" },
   { label: "Agent wallet", href: "/wallet" },
+  { label: "Sell on Sentinel", href: "/vendors/register" },
 ];
 
 export const explore: NavLink[] = [

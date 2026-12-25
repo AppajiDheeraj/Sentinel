@@ -4,6 +4,7 @@ import { Role, type AgentCard, type Message } from "@a2a-js/sdk";
 import { UnsupportedOperationError } from "@a2a-js/sdk/errors";
 import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore, JsonRpcTransportHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { z } from "zod";
+import { usdcDecimal } from "@sentinel/engine/purchases";
 import { products, sellers, type Offer, type Goods, type SellerId } from "@sentinel/engine/sellers";
 
 const json = "application/json";
@@ -41,7 +42,7 @@ const roles = {
   verifier: ["Verifier", "Reports the contract outcome and funds moved."],
 } as const;
 const sellerSkills = [
-  { id: "catalog", name: "Browse catalog", description: "List products, availability and delivery estimates." },
+  { id: "catalog", name: "Browse catalog", description: "List products, opening prices, availability and delivery estimates." },
   { id: "negotiate", name: "Negotiate an offer", description: "Process structured quotes, counters, acceptance and walk-away messages." },
 ];
 export const agentPath = (id: string) => `/api/a2a/${id}`;
@@ -113,7 +114,7 @@ function sell(id: SellerId, data: unknown) {
   const catalog = catalogs[id];
   if (request.kind === "catalog") {
     return Object.entries(catalog).map(([sku, listing]) => ({
-      product: sku, stock: listing.stock, deliveryHours: listing.hours,
+      product: sku, name: products[sku as Goods], price: usdcDecimal(String(listing.list)), stock: listing.stock, deliveryHours: listing.hours,
     }));
   }
   if (request.kind === "walk-away") return decline("Conversation closed. No order was placed.");
