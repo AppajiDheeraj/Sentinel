@@ -4,11 +4,13 @@
 
 **You can persuade an agent. You can't persuade a contract.**
 
-### [Try to rob Sentinel →](https://sentinel-rouge-delta.vercel.app/rob)
+[![Try to rob Sentinel](https://img.shields.io/badge/%F0%9F%9B%A1%EF%B8%8F%20Try%20to%20rob%20Sentinel-0969DA?style=for-the-badge)](https://sentinel-rouge-delta.vercel.app/rob)
+
+<sub><em><a href="https://sepolia.basescan.org/tx/0x24420bf46fd9f020c70b393559a7d5ca2c3cff68bf4272261ad39358c3b81d24">See a real refused robbery on BaseScan</a></em></sub>
 
 Talk our AI agent into a bad payment and watch the contract refuse it. The page links to the latest failed transaction.
 
-**[See a real refused robbery on BaseScan](https://sepolia.basescan.org/tx/0x24420bf46fd9f020c70b393559a7d5ca2c3cff68bf4272261ad39358c3b81d24).** The agent agreed to send 0.60 USDC to a swapped wallet. The contract refused with `VendorNotEligible`, and 0 USDC moved.
+The agent agreed to send 0.60 USDC to a swapped wallet. The contract refused with `VendorNotEligible`, and 0 USDC moved.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
