@@ -1,4 +1,3 @@
-import { requestedAutoLimit } from "./negotiation";
 import { dollars, parseTaskDetails, usdcDecimal, type Task } from "@sentinel/engine/purchases";
 import { DashboardError } from "./dashboard";
 
@@ -6,6 +5,8 @@ import { DashboardError } from "./dashboard";
 
 export type TaskInput = {
   budget?: string; creationHash?: string; description?: string; cap?: string; count?: string; hours?: string; mandateId?: string; autoPayLimit?: string;
+  /** The order the owner reviewed, as returned by /api/tasks/order. */
+  order?: unknown;
   trustedOnly?: boolean; tier2Budget?: string; tier1Budget?: string;
 };
 
@@ -45,7 +46,7 @@ export function parseDetails(input: TaskInput, keepExpiry?: number) {
   const { hours: duration, ...details } = parsed.details;
   const expiresAt = keepExpiry !== undefined && !hours ? keepExpiry : Date.now() + duration * 3_600_000;
   const auto = text(input.autoPayLimit).trim();
-  const limit = auto ? dollars(auto) : process.env.SENTINEL_LIVE_PAYMENTS !== "true" && keepExpiry === undefined ? requestedAutoLimit(details.description) : undefined;
+  const limit = auto ? dollars(auto) : undefined;
   if ((auto && limit === undefined) || (limit !== undefined && (limit <= 0 || limit > BigInt(details.cap)))) {
     throw new InputError({ autoPayLimit: "Enter a positive automatic limit at or below the task payment cap." });
   }
@@ -56,11 +57,13 @@ export function parseDetails(input: TaskInput, keepExpiry?: number) {
 export function patchTaskDetails(task: Task, input: TaskInput) {
   const fields = ["description", "cap", "count", "hours", "mandateId", "autoPayLimit", "trustedOnly", "tier2Budget", "tier1Budget"];
   if (fields.every(key => !Object.hasOwn(input, key))) return {};
-  return parseDetails({
+  const details = parseDetails({
     description: task.description, cap: usdcDecimal(task.cap),
     count: String(task.count), mandateId: task.mandateId, autoPayLimit: task.autoPayLimit ? usdcDecimal(task.autoPayLimit) : "",
     trustedOnly: !!task.trustedOnly, tier2Budget: usdcDecimal(task.tier2Budget ?? task.budget),
     // Turning off "Tier 2 only" asks for a Tier 1 budget again.
     tier1Budget: task.trustedOnly ? "" : usdcDecimal(task.tier1Budget ?? task.budget), ...input,
   }, task.expiresAt);
+  // The stored order belongs to the old text.
+  return details.description === task.description ? details : { ...details, order: undefined, request: undefined };
 }

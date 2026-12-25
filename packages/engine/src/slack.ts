@@ -1,10 +1,10 @@
 import { createSlackAdapter } from "@chat-adapter/slack";
 import { createRedisState } from "@chat-adapter/state-redis";
 import { Actions, Button, Card, CardText, Chat, Field, Fields, LinkButton, Section, type CardElement } from "chat";
-import { usdc, type PaymentQuote, type Task } from "./purchases";
+import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 
-import { slackActivity, type Activity } from "./slack-activity";
-import { deliveryText, products, sellers, type Exchange, type Offer } from "./sellers";
+import { slackActivity, type Activity } from "@sentinel/engine/slack-activity";
+import { deliveryText, productName, sellerName, type Exchange, type Offer } from "@sentinel/engine/sellers";
 
 export type ThreadState = { task?: Task; runId?: string; messageId?: string };
 export type AgentName = "Planner" | "Scout" | "Negotiator" | "Guardian" | "Verifier";
@@ -67,14 +67,13 @@ export function slackDate(at: number) {
 }
 
 export function reviewCard(title: string, summary: string, proposal?: PaymentQuote, link?: { url: string; label: string; owner?: string }, offer?: Offer) {
-  const seller = offer && sellers.find(entry => entry.id === offer.sellerId);
   return Card({
     title,
     children: [
       ...(offer ? [Fields([
-        Field({ label: "Vendor", value: slackText(seller?.name ?? "Unlisted") }),
+        Field({ label: "Vendor", value: slackText(sellerName(offer)) }),
         Field({ label: "Amount", value: usdc(offer.amount) }),
-        Field({ label: "Items", value: `${offer.quantity} × ${products[offer.product]}` }),
+        Field({ label: "Items", value: slackText(`${offer.quantity} × ${productName(offer)}`) }),
         Field({ label: "Delivery estimate", value: deliveryText(offer) }),
         Field({ label: "Offer expires", value: slackDate(offer.expiresAt) }),
         Field({ label: "Mode", value: process.env.SENTINEL_LIVE_PAYMENTS === "true" ? "Base Sepolia" : "Simulation" }),
@@ -147,7 +146,7 @@ export async function requestSlackApproval(
   const message = await slack.postMessage(threadId, Card({
     title: `Approve ${usdc(quote.amount)}?`,
     children: [
-      CardText(offer ? `*${offer.quantity} × ${products[offer.product]}* from *${slackText(sellers.find(seller => seller.id === offer.sellerId)?.name ?? "an unlisted vendor")}*\nDelivery ${offer.deliveryHours ? "in " : ""}${deliveryText(offer)} · Offer expires ${slackDate(offer.expiresAt)}` : slackText(task.description)),
+      CardText(offer ? `*${slackText(`${offer.quantity} × ${productName(offer)}`)}* from *${slackText(sellerName(offer))}*\nDelivery ${offer.deliveryHours ? "in " : ""}${deliveryText(offer)} · Offer expires ${slackDate(offer.expiresAt)}` : slackText(task.description)),
       Fields([
         Field({ label: "Vendor", value: slackText(vendor?.name ?? "Unlisted wallet") }),
         Field({ label: "Quote amount", value: usdc(quote.amount) }),

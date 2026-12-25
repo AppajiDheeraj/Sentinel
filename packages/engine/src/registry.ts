@@ -1,7 +1,7 @@
-import { verifyMessage, type Address, type Hex } from "viem";
+import { getAddress, isAddress, verifyMessage, type Address, type Hex } from "viem";
 import { chainClient, contractAddress, ConfigError } from "@sentinel/engine/config";
 import { registryAbi } from "@sentinel/engine/sentinel-abi";
-import { sellers } from "@sentinel/engine/sellers";
+import { hostedSeller, proofMessage, sellerIdOf, sellers, type SellerId } from "@sentinel/engine/sellers";
 import cards from "../../../vendor-cards.json" with { type: "json" };
 
 export const proofUri = "urn:sentinel:vendor-wallet:1";
@@ -30,35 +30,68 @@ async function checkCard(name: string, address: Address, proof: unknown) {
   try {
     const { wallet, message, signature } = proof as typeof cards[number];
     return wallet.toLowerCase() === address.toLowerCase() &&
-      message === `Sentinel vendor "${name}" receives payments at ${wallet} on chain 84532` &&
+      message === proofMessage(name, wallet) &&
       await verifyMessage({ address, message, signature: signature as Hex });
   } catch {
     return false;
   }
 }
 
+/** What a vendor gave us when it registered. The registry decides who is a vendor; this adds how to reach and check them. */
+export type VendorFile = {
+  agentCard: string;
+  description?: string;
+  proof?: { wallet: string; message: string; signature: string };
+  catalog?: { source: "agent" | "link" | "manual"; url?: string; items: { name: string; sku?: string; price?: string; stock?: number; deliveryHours?: number }[] };
+};
+export const vendorFileKey = (wallet: string) => "sentinel:vendor-registration:" + wallet.toLowerCase();
+
+async function vendorFile(wallet: Address) {
+  const { withStore } = await import("@sentinel/engine/slack");
+  return withStore(store => store.get<VendorFile>(vendorFileKey(wallet)));
+}
+
+type Entry = { name: string; agentCard: string; tier: number; positives: number; negatives: number; listed: boolean };
+
+/** Match a registry entry with a signed wallet proof. Without a valid proof there is no vendor. */
+async function identify(wallet: Address, entry: Entry) {
+  const tier = entry.listed && (entry.tier === 1 || entry.tier === 2) ? entry.tier as 1 | 2 : 0;
+  const record = { wallet, tier, positives: entry.positives, negatives: entry.negatives } as const;
+  const hosted = await verifiedSeller(entry.name, wallet);
+  if (hosted) return { ...record, id: hosted.id, name: hosted.name, file: undefined as VendorFile | undefined, agentCard: undefined as string | undefined };
+  // Our own vendors never fall back to a stored file.
+  if (sellers.some(seller => seller.wallet === wallet.toLowerCase())) return;
+  const file = await vendorFile(wallet).catch(error => { console.error("Could not read a vendor registration", wallet, error instanceof Error ? error.message : error); return null; });
+  if (!file || !await verifyCard(entry.name, wallet, file.proof)) return;
+  // The curator may have moved the agent. Some entries hold a label instead of an address.
+  const agentCard = /^https?:\/\//.test(entry.agentCard) ? entry.agentCard : file.agentCard;
+  return { ...record, id: sellerIdOf(wallet), name: entry.name, file, agentCard };
+}
+export type Vendor = NonNullable<Awaited<ReturnType<typeof identify>>>;
+
+const readEntry = async (wallet: Address) => (await chainClient()).readContract({ address: contractAddress("REGISTRY"), abi: registryAbi, functionName: "getVendor", args: [wallet] });
+
 async function loadRegistry() {
   try {
     const client = await chainClient();
-    const address = contractAddress("REGISTRY");
-    // Known sellers are read alongside the active list, so the whole load takes one round trip.
-    const [[wallets, names, tiers], details] = await Promise.all([
-      client.readContract({ address, abi: registryAbi, functionName: "activeVendors" }),
-      Promise.all(sellers.map(s => client.readContract({ address, abi: registryAbi, functionName: "getVendor", args: [s.wallet as Address] }).catch(() => undefined))),
-    ]);
-    const rows = await Promise.all(wallets.map(async (wallet, i) => {
-      if (!tiers[i]) return;
-      const seller = await verifiedSeller(names[i], wallet);
-      if (!seller) return;
-      const v = details[sellers.indexOf(seller)];
-      if (!v?.listed || v.name !== names[i] || (v.tier !== 1 && v.tier !== 2)) return;
-      return { ...seller, wallet, tier: v.tier as 1 | 2, positives: v.positives, negatives: v.negatives };
+    const [wallets, , tiers] = await client.readContract({ address: contractAddress("REGISTRY"), abi: registryAbi, functionName: "activeVendors" });
+    const rows = await Promise.all(wallets.filter((_, i) => tiers[i]).map(async wallet => {
+      const entry = await readEntry(wallet).catch(() => undefined);
+      const vendor = entry && await identify(wallet, entry);
+      return vendor && vendor.tier !== 0 ? { ...vendor, tier: vendor.tier } : undefined;
     }));
     return rows.filter(row => row !== undefined);
   } catch (error) {
     if (error instanceof ConfigError) throw error;
     throw new Error("Could not read the Base Sepolia vendor registry. Check the RPC and registry address.");
   }
+}
+
+/** One vendor by ID, including one that has dropped to Tier 0. */
+export async function readSeller(id: SellerId) {
+  const wallet = hostedSeller(id)?.wallet ?? id;
+  if (!isAddress(wallet)) return;
+  return identify(getAddress(wallet), await readEntry(getAddress(wallet)));
 }
 
 let cache: ReturnType<typeof loadRegistry> | undefined;

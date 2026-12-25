@@ -5,14 +5,16 @@ import { chainClient, contractAddress } from "@sentinel/engine/config";
 import { activeSellers } from "@sentinel/engine/registry";
 import { mandateAbi, receiptAbi } from "@sentinel/engine/sentinel-abi";
 import { refusals, simulatePayment } from "@sentinel/engine/mandate";
-import { sellers } from "@sentinel/engine/sellers";
+import { sellerName, sellers, type Offer } from "@sentinel/engine/sellers";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
-import { paymentReason } from "./data-api";
+import { paymentReason, paymentSubject } from "./data-api";
 import type { Store } from "./trust";
 import { paymentAgentKey } from "./agent-wallet";
 import { createReceipt, updateDelivery } from "./trust";
+import { returnStock, takeStock } from "./stock";
 
 export const explorer = "https://sepolia.basescan.org/tx/";
+export const notConfirmed = (offer: Offer) => ({ title: "Order not confirmed", status: "unavailable" as const, summary: `${sellerName(offer)} can no longer fill this order. Nothing was paid.` });
 const unavailable = (summary: string) => ({ title: "Payment unavailable", status: "unavailable" as const, summary });
 
 function signer(key: string) {
@@ -21,7 +23,7 @@ function signer(key: string) {
   return createWalletClient({ account, chain: baseSepolia, transport: http(process.env.SENTINEL_RPC_URL, { retryCount: 0 }) });
 }
 
-export async function payOnce(store: Store, task: Task, taskId: string, id: string, quote: PaymentQuote, deadline: number) {
+export async function payOnce(store: Store, task: Task, taskId: string, id: string, quote: PaymentQuote, deadline: number, goods?: Offer) {
   if (!task.buyer || !task.mandateId || !id) return unavailable("Create a wallet-backed task first.");
   let hash: Hex | undefined;
   let attempted = false;
@@ -41,7 +43,7 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     if (terms.owner !== task.buyer || terms.agent !== agent) return unavailable("Mandate owner or agent changed.");
     const [ok, reason] = await client.readContract({ address, abi: mandateAbi, functionName: "checkPayment", args });
     if (!ok || reason) return { title: "Payment refused", status: "rejected" as const, summary: refusals[reason] || "Contract refused payment." };
-    const proof = keccak256(toHex(paymentReason(taskId, id, task.description, vendor.wallet, quote.amount)));
+    const proof = keccak256(toHex(paymentReason(taskId, id, paymentSubject(task), vendor.wallet, quote.amount)));
     const { request } = await client.simulateContract({ address, abi: mandateAbi, functionName: "pay", account: agent, args: [...args, proof] });
     const bad = process.env.SENTINEL_BAD_VENDOR ?? sellers.at(-1)!.name;
     const key = "sentinel:payment:" + taskId + ":" + id;
@@ -58,6 +60,8 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     if (!signerLock) return unavailable("The agent is sending another payment. Request a new approval.");
     try {
       if (Date.now() >= deadline) return unavailable("Approval expired before payment.");
+      // Our demo sellers' stock comes off the shelf before the money moves, so two buyers cannot pay for the same unit.
+      if (goods && !vendor.agentCard && !await takeStock(store, goods, id)) return notConfirmed(goods);
       attempted = true;
       hash = await wallet.writeContract({ ...request, account: wallet.account });
     } finally {
@@ -65,6 +69,7 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     }
     await store.set(key, hash, 31 * 86400000);
     const tx = await client.waitForTransactionReceipt({ hash, timeout: 90000 });
+    if (tx.status !== "success" && goods && !vendor.agentCard) await returnStock(store, goods, id).catch(console.error);
     if (tx.status !== "success") return unavailable("Payment reverted. " + explorer + hash);
     const paid = parseEventLogs({ abi: mandateAbi, eventName: "Paid", logs: tx.logs }).find(log =>
       log.address.toLowerCase() === address.toLowerCase() && log.args.id === mandate && log.args.vendor === vendor.wallet &&
@@ -80,6 +85,8 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
 
     let mintHash: Hex | undefined;
     let delivery: "pending" | "minted" | "failed" = "pending";
+    // An outside vendor holds its own key and mints from its own agent when it sees the payment.
+    if (vendor.agentCard) return { title: "Payment confirmed", status: "paid" as const, hash, summary: `${confirmed}\n\n${vendor.name} issues the delivery NFT.` };
     try {
       const seller = signer(JSON.parse(process.env.SENTINEL_VENDOR_KEYS ?? "{}")[vendor.name]);
       if (seller.account.address !== vendor.wallet) throw new Error("Vendor signer mismatch.");
@@ -105,6 +112,14 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     return unavailable(hash ? `Check payment and delivery for ${usdc(quote.amount)}. Do not resend. ${explorer}${hash}`
       : attempted ? "Broadcast uncertain. Check the agent wallet before taking any action. Do not resend." : "Payment preflight failed. Check the mandate, signer and RPC.");
   }
+}
+
+/** Read a payment back from the chain, without relying on what the paying step reported. */
+export async function readPayment(hash: Hex) {
+  const receipt = await (await chainClient()).getTransactionReceipt({ hash });
+  const mandate = contractAddress("MANDATE").toLowerCase();
+  return { succeeded: receipt.status === "success", payments: parseEventLogs({ abi: mandateAbi, eventName: "Paid", logs: receipt.logs })
+    .filter(log => log.address.toLowerCase() === mandate).map(({ args }) => ({ paidTo: args.vendor.toLowerCase(), amount: String(args.amount) })) };
 }
 
 /**

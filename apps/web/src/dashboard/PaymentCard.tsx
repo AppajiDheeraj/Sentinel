@@ -3,9 +3,11 @@
 import { WalletPicker } from "../WalletPicker";
 import type { WalletOption } from "../wallets";
 import { useEffect, useState } from "react";
+import { hostedSeller } from "@sentinel/engine/sellers";
 import { call, formatUsdc, shortWallet, type Receipt } from "./api";
 import { BadgeCheck, ChevronRight, Link2 } from "lucide-react";
 import { review, scan, walletError } from "./chain";
+import { vendorMascot } from "./crew";
 import { DeliveryTicket } from "./DeliveryTicket";
 
 type Metadata = { name: string; description: string; attributes: { trait_type: string; value: string }[] };
@@ -57,11 +59,12 @@ export function PaymentCard({ receipt, vendor }: { receipt: Receipt; vendor: str
     { label: "Payment", href: scan + payment.hash },
     ...(receipt.mintHash ? [{ label: "Mint", href: scan + receipt.mintHash }] : []),
   ];
-  const note = !delivery ? "Checking the delivery NFT." : delivery === "pending" ? "The payment is confirmed. The delivery NFT is waiting for its block."
+  const note = !delivery ? "Checking the delivery NFT." : delivery === "pending" && !receipt.mintHash ? `The payment is confirmed. ${vendor} has not issued the delivery NFT yet.`
+    : delivery === "pending" ? "The payment is confirmed. The delivery NFT is waiting for its block."
     : delivery === "failed" ? "The payment is confirmed. Minting the delivery NFT failed, so the payment stays on record."
     : delivery === "skipped" ? "The payment is confirmed. This demo vendor does not issue delivery NFTs." : undefined;
   return <section className="receipt">
-    <DeliveryTicket id={receipt.id} mascot={receipt.sellerId} paidAt={receipt.approvedAt} state={delivery ?? "pending"} art={receipt.image} vendor={vendor} title={receipt.description}
+    <DeliveryTicket id={receipt.id} mascot={vendorMascot(receipt.sellerId, vendor)} paidAt={receipt.approvedAt} state={delivery === "pending" && !hostedSeller(receipt.sellerId) ? "expected" : delivery ?? "pending"} art={receipt.image} vendor={vendor} title={receipt.description}
       amount={formatUsdc(receipt.amount)} tokenId={delivery === "minted" ? payment.paymentId : undefined}
       network="ERC-721 · Base Sepolia" links={links} rows={[
         ["Payment", <span key="p" className="ticket-ok"><BadgeCheck size={12} aria-hidden /> Confirmed #{payment.paymentId}</span>],

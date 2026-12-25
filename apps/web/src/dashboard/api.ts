@@ -1,10 +1,12 @@
+import type { OrderDraft } from "../server/orders";
 import type { TaskInput } from "../server/task-input";
 import type { TaskDetail, TaskSummary } from "../server/tasks";
 
 import type { Receipt, Review, VendorRecord } from "../server/trust";
 
 export type ReceiptAction = "mint" | Review;
-export type { Receipt, Review, TaskDetail, TaskInput, TaskSummary, VendorRecord };
+export type Catalogs = Record<string, { name: string; price?: string; stock?: number }[]>;
+export type { OrderDraft, Receipt, Review, TaskDetail, TaskInput, TaskSummary, VendorRecord };
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly errors?: Record<string, string>) {
@@ -31,11 +33,13 @@ export const api = {
   tasks: () => call<{ tasks: TaskSummary[] }>("/api/tasks"),
   task: (id: string) => call<{ task: TaskDetail }>(task(id)),
   create: (input: TaskInput) => call<{ id: string }>("/api/tasks", { method: "POST", body: input }),
+  readOrder: (text: string) => call<OrderDraft>("/api/tasks/order", { method: "POST", body: { text } }),
   update: (id: string, input: TaskInput) => call<{ task: TaskDetail["task"] }>(task(id), { method: "PATCH", body: input }),
   send: (id: string, text: string) => call<unknown>(`${task(id)}/messages`, { method: "POST", body: { text } }),
   decide: (id: string, runId: string, approve: boolean) => call<unknown>(`${task(id)}/decision`, { method: "POST", body: { runId, approve } }),
   vendors: (refresh = false) => call<{ vendors: VendorRecord[] }>("/api/vendors" + (refresh ? "?refresh" : "")),
   vendor: (id: string) => call<{ vendor: VendorRecord }>("/api/vendors?id=" + encodeURIComponent(id)),
+  catalogs: () => call<{ catalogs: Catalogs }>("/api/vendors?catalog"),
   receipts: () => call<{ receipts: Receipt[] }>("/api/receipts"),
   receiptAction: (id: string, change: ReceiptAction) => call<{ receipts: Receipt[] }>("/api/receipts", {
     method: "POST", body: typeof change === "string" ? { id, action: change } : { id, action: "review", ...change },

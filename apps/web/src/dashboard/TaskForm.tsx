@@ -5,10 +5,10 @@ import { useWalletSession } from "./WalletSession";
 import { ArrowUpRight, Link2, Loader } from "lucide-react";
 import type { WalletOption } from "../wallets";
 import { connect, createMandate, scan, settings, walletError } from "./chain";
-import { useEffect, useId, useState } from "react";
-import { ApiError, usdcInput, type TaskDetail, type TaskInput, type VendorRecord } from "./api";
+import { useEffect, useId, useRef, useState } from "react";
+import { api, ApiError, usdcInput, type OrderDraft, type TaskDetail, type TaskInput, type VendorRecord } from "./api";
 
-type TextKey = Exclude<keyof TaskInput, "trustedOnly" | "creationHash">;
+type TextKey = Exclude<keyof TaskInput, "trustedOnly" | "creationHash" | "order">;
 type Values = Record<TextKey, string> & { trustedOnly: boolean };
 
 function initial(task?: TaskDetail["task"]): Values {
@@ -41,6 +41,27 @@ export function TaskForm({ account, task, vendors, onSubmit, onCancel, onSeeVend
   useEffect(() => { settings().then(c => { setLive(c.live); setAgent(c.agent); setDedicated(c.dedicated); }).catch(e => setFailure(walletError(e))); }, []);
   const noTrusted = (values.trustedOnly || !Number(values.tier1Budget)) && vendors.length > 0 && !vendors.some((vendor) => vendor.tier === 2);
 
+  // Sentinel reads the order when the owner leaves the field or presses the button. A reading only counts while the text it came from is still there.
+  const text = values.description.trim();
+  const [reading, setReading] = useState<{ text: string; draft?: OrderDraft; problem?: string }>();
+  const [asking, setAsking] = useState("");
+  const latest = useRef("");
+  const current = reading?.text === text ? reading : undefined;
+  const readOrder = async (words: string) => {
+    if (latest.current === words) return;
+    latest.current = words;
+    setAsking(words);
+    const result = await api.readOrder(words).then(draft => ({ draft, problem: undefined }), error => ({ draft: undefined,
+      problem: error instanceof ApiError ? error.errors?.description ?? error.message : "Could not reach Sentinel. Check your connection and try again." }));
+    // Ignore an answer about text the owner has already changed.
+    if (latest.current !== words) return;
+    latest.current = "";
+    setAsking("");
+    setReading({ text: words, ...result });
+    if (live === false && result.draft?.autoPayLimit) setValues(v => v.autoPayLimit ? v : { ...v, autoPayLimit: result.draft.autoPayLimit! });
+  };
+  const unread = !editing && !created && !current?.draft;
+
   const set = (key: TextKey) => (e: React.ChangeEvent<HTMLInputElement>) => setValues((v) => ({ ...v, [key]: e.target.value }));
 
   // The wallet used to sign in is reused silently. It is only requested again when the browser forgot it.
@@ -53,7 +74,8 @@ export function TaskForm({ account, task, vendors, onSubmit, onCancel, onSeeVend
         const { budget, ...legacy } = values;
         await onSubmit(legacy);
       } else {
-        const input = created ?? (live ? await createMandate(values, signer!.account, signer!.provider, setHash) : values);
+        const order = { ...values, order: current?.draft?.order };
+        const input = created ?? (live ? await createMandate(order, signer!.account, signer!.provider, setHash) : order);
         if (live) setCreated(input);
         await onSubmit(input);
       }
@@ -66,6 +88,8 @@ export function TaskForm({ account, task, vendors, onSubmit, onCancel, onSeeVend
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    // Never create a task from an order the owner has not seen.
+    if (unread) return void readOrder(text);
     if (live && !editing && !created && !owner) return setChoosing(true);
     void save();
   };
@@ -111,7 +135,12 @@ export function TaskForm({ account, task, vendors, onSubmit, onCancel, onSeeVend
         </button>}
         {field("budget", "Total budget (USDC)", { inputMode: "decimal" })}
       </>}
-      {field("description", "Task", { maxLength: 150, placeholder: "Buy 10 wireless mice", required: true, autoFocus: !editing }, editing ? undefined : "You can also buy from a paid API: Buy price data for wireless mice")}
+      {field("description", editing ? "Task name" : "What do you need?", { maxLength: 150, placeholder: "10 wireless mice by Friday", required: true, autoFocus: !editing, onBlur: () => { if (!editing && !created && text && !current) void readOrder(text); } }, editing ? undefined : "Use your own words. You can also ask for price data on an item.")}
+      {!editing && <div className="order" role="status" aria-live="polite">
+        {asking && asking === text ? <p className="field-hint shimmer">Reading your order…</p>
+          : current?.problem ? <p className="field-error">{current.problem}</p>
+          : current?.draft && <OrderCard draft={current.draft} vendors={vendors} />}
+      </div>}
       <label className="check">
         <input disabled={saving || !!created} type="checkbox" checked={!values.trustedOnly} onChange={(e) => setValues((v) => ({ ...v, trustedOnly: !e.target.checked }))} />
         Also buy from Tier 1 vendors
@@ -127,17 +156,34 @@ export function TaskForm({ account, task, vendors, onSubmit, onCancel, onSeeVend
         {field("count", "Allowed payments", { inputMode: "numeric", required: true })}
         {field("hours", editing ? "Reset duration (hours)" : "Active for (hours)", { inputMode: "numeric", required: !editing, placeholder: editing ? "Keep" : undefined })}
       </div>
-      {field("autoPayLimit", "Automatic payment limit (USDC)", { inputMode: "decimal", placeholder: "Optional" }, live ? "Leave blank to review each payment. Otherwise eligible offers up to this amount pay automatically." : "When blank, a simulation limit in the task description applies.")}
+      {field("autoPayLimit", "Automatic payment limit (USDC)", { inputMode: "decimal", placeholder: "Optional" }, live ? "Leave blank to review each payment. Otherwise eligible offers up to this amount pay automatically." : "Eligible offers up to this amount are simulated without asking you.")}
       {!live && field("mandateId", "Testnet mandate ID", { inputMode: "numeric", placeholder: "Optional" }, "Uses the server default when blank. The contract enforces the on-chain mandate either way.")}
 
       {failure && <div className="form-failure" role="alert">{failure}</div>}
       <div className="form-actions">
-        <button className="btn primary" type="submit" disabled={saving || connecting || noTrusted || live === undefined || (!editing && (!vendors.length || (live && !agent)))}>
-          {(saving || connecting) && <Loader size={14} className="spin" />} {editing ? "Save changes" : created ? "Retry saving task" : live ? "Create task on-chain" : "Create task (simulation)"}
+        <button className="btn primary" type="submit" disabled={saving || connecting || (unread && (!text || asking === text)) || noTrusted || live === undefined || (!editing && (!vendors.length || (live && !agent)))}>
+          {(saving || connecting) && <Loader size={14} className="spin" />} {editing ? "Save changes" : created ? "Retry saving task" : unread ? "Check order" : live ? "Create task on-chain" : "Create task (simulation)"}
         </button>
         {onCancel && <button className="btn ghost" type="button" onClick={onCancel}>Cancel</button>}
       </div>
       <p className="form-note">{editing ? "Saving updates the Slack task card too." : "Sentinel starts negotiation with eligible vendors. Linked Slack accounts also get a private task thread."}</p>
     </form>
+  );
+}
+
+/** The order as Sentinel understood it, before anything is created. */
+function OrderCard({ draft: { order, title }, vendors }: { draft: OrderDraft; vendors: VendorRecord[] }) {
+  // Vendors can name the same item differently, so show each name once with who uses it.
+  const names = new Map<string, string[]>();
+  for (const match of order.matches) {
+    const vendor = vendors.find(entry => entry.wallet.toLowerCase() === match.wallet)?.name;
+    names.set(match.name, [...(names.get(match.name) ?? []), ...(vendor ? [vendor] : [])]);
+  }
+  return (
+    <section className="order-card" aria-label="Your order">
+      <h3>{title}</h3>
+      <ul>{[...names].map(([name, sellers]) => <li key={name}><span>{name}</span><span>{sellers.join(", ")}</span></li>)}</ul>
+      <p className="field-hint">{order.kind === "report" ? "Sentinel buys one report on what these vendors charge." : "This becomes the task name. Not right? Edit the text above."}</p>
+    </section>
   );
 }

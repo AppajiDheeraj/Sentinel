@@ -1,4 +1,4 @@
-import { readTiers } from "./trust";
+import { activeSellers } from "@sentinel/engine/registry";
 import { DashboardError } from "./dashboard";
 import { InputError } from "./task-input";
 import { randomInt, randomUUID } from "node:crypto";
@@ -130,8 +130,8 @@ export async function listTasks(bot: Bot, channel: string, wallet: string): Prom
   return tasks.filter(task => task !== undefined).map(({ log: _log, runs: _runs, slackUrl: _url, ...summary }) => summary);
 }
 
-export async function assertBuyable(bot: Bot, task: Task) {
-  if (task.trustedOnly && !Object.values(await readTiers(bot.getState())).includes(2)) {
+export async function assertBuyable(task: Pick<Task, "trustedOnly">) {
+  if (task.trustedOnly && !(await activeSellers()).some(vendor => vendor.tier === 2)) {
     throw new InputError({ trustedOnly: "No vendor is Tier 2 yet. Vendors earn it from good reviews, so allow Tier 1 for now." });
   }
 }
@@ -140,7 +140,7 @@ export async function assertBuyable(bot: Bot, task: Task) {
 export async function publishTask(bot: Bot, owner: string | undefined, task: Task, source: "slack" | "web") {
   if (process.env.SENTINEL_LIVE_PAYMENTS === "true" && !task.buyer) throw new Error("Create live tasks in the dashboard.");
   if (!task.account) throw new Error("A signed-in wallet is required.");
-  await assertBuyable(bot, task);
+  await assertBuyable(task);
   let id = `slack:web:${Math.floor(Date.now() / 1000)}.${randomInt(1e12)}`;
   if (owner) {
     const slack = bot.getAdapter("slack");
@@ -150,7 +150,7 @@ export async function publishTask(bot: Bot, owner: string | undefined, task: Tas
   }
   await bot.thread(id).setState({ task });
   await bot.getState().appendToList(taskListKey(task.account), id, { maxLength: 100, ttlMs: taskTtl });
-  await appendLog(bot, id, { kind: "event", text: source === "web" ? "Task created from the dashboard" : "Task created in Slack" });
+  await appendLog(bot, id, { kind: "event", text: `Task created ${source === "web" ? "from the dashboard" : "in Slack"}${task.request ? `. You asked for “${task.request}”` : ""}` });
   return id;
 }
 
@@ -167,7 +167,7 @@ export async function updateTask(bot: Bot, id: string, owner: string | undefined
     const task = change(current);
     const summary = describeChange(current, task);
     if (summary === "No changes.") return { task: current, summary };
-    await assertBuyable(bot, task);
+    await assertBuyable(task);
     await thread.setState({ task });
     const slack = bot.getAdapter("slack");
     if (owner && !webThread(id)) {

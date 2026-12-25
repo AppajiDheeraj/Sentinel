@@ -7,10 +7,11 @@ import { AgentAvatar } from "./Avatar";
 import type { StateId } from "./bloub/states";
 import type { MascotId } from "./crew";
 
-export type TicketState = "waiting" | "pending" | "minted" | "skipped" | "failed";
+export type TicketState = "waiting" | "expected" | "pending" | "minted" | "skipped" | "failed";
 
 const BADGE: Record<TicketState, { label: string; icon: ReactNode }> = {
   waiting: { label: "Ready to mint", icon: null },
+  expected: { label: "Waiting for the vendor", icon: null },
   pending: { label: "Minting on Base Sepolia", icon: <Loader size={12} className="spin" aria-hidden /> },
   minted: { label: "Minted", icon: <BadgeCheck size={12} aria-hidden /> },
   skipped: { label: "No NFT for this vendor", icon: <CircleSlash size={12} aria-hidden /> },

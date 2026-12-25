@@ -5,8 +5,9 @@ import { PaymentCard } from "./PaymentCard";
 import { Loader, Star } from "lucide-react";
 import { DeliveryTicket } from "./DeliveryTicket";
 import { useState } from "react";
-import { sellers } from "@sentinel/engine/sellers";
+import { sellerName } from "@sentinel/engine/sellers";
 import { TIERS, type Tier } from "@sentinel/engine/trust";
+import { vendorMascot } from "./crew";
 import { formatUsdc, type Receipt, type ReceiptAction } from "./api";
 
 const GOOD_TAGS = ["On time", "As described", "Good packaging"];
@@ -19,14 +20,14 @@ export function ReceiptCard({ receipt, tier, busy, onAction }: {
   busy: boolean;
   onAction: (change: ReceiptAction) => void;
 }) {
-  const vendor = sellers.find((entry) => entry.id === receipt.sellerId)?.name ?? receipt.sellerId;
+  const vendor = sellerName(receipt);
   const minted = receipt.mint === "minted";
 
   if (receipt.payment) return <PaymentCard receipt={receipt} vendor={vendor} />;
 
   return (
     <section className="receipt">
-      <DeliveryTicket id={receipt.id} mascot={receipt.sellerId} paidAt={receipt.approvedAt} state={busy && !minted ? "pending" : minted ? "minted" : "waiting"} art={receipt.image} vendor={vendor}
+      <DeliveryTicket id={receipt.id} mascot={vendorMascot(receipt.sellerId, vendor)} paidAt={receipt.approvedAt} state={busy && !minted ? "pending" : minted ? "minted" : "waiting"} art={receipt.image} vendor={vendor}
         title={receipt.description} amount={formatUsdc(receipt.amount)} tokenId={receipt.tokenId} network="Simulation · no USDC moved" links={[]}
         rows={[
           ["Receipt", receipt.name],

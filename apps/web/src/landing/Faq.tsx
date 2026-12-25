@@ -9,8 +9,8 @@ const columns: [question: string, answer: string][][] = [
     ["What happens with a suspicious seller?", "Guardian flags it. If the payout address is not eligible, the contract answers VendorNotEligible and nothing moves."],
   ],
   [
-    ["Who are the agents?", "Sentinel takes your request. Planner plans it, Scout finds the eligible vendors, Negotiator works the quote, Guardian looks for risk and Verifier reports the result."],
-    ["Does the AI get my wallet key?", "No. The model receives no wallet key and no approval hook. Its output is advice."],
+    ["Who are the agents?", "Six AI agents. Sentinel takes your request, Planner reads the order, Scout chooses which vendors to ask, Negotiator haggles and picks an offer, Guardian looks for scams and Verifier checks the payment. Code limits what each one can choose, and the contract has the last word."],
+    ["Does the AI get my wallet key?", "No. The model receives no wallet key and no approval hook. It can choose between vendors your rules allow, but it cannot approve or send a payment."],
     ["What does connecting a wallet give Sentinel?", "Only your public address. The browser prompt grants address access and nothing else."],
     ["Do I need Slack?", "Yes. Slack and Redis back dashboard tasks, approvals and history."],
     ["Who creates the mandate on-chain?", "The contract owner does, separately from the app. You then point a task at that mandate's ID."],

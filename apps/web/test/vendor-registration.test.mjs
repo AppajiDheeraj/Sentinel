@@ -16,7 +16,7 @@ const wallet = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const valid = {
   name: " Pixel Supply ", description: "Office electronics.", website: "", contactName: "Asha Rao", contactEmail: "asha@example.com",
   agentCard: "https://example.com/.well-known/agent-card.json", wallet: wallet.toLowerCase(),
-  catalog: { source: "manual", items: [{ name: "USB-C hub", price: "0.195", stock: "18", deliveryHours: "30" }] }, ownsWallet: true, deliversReceipts: true,
+  catalog: { source: "manual", items: [{ name: "USB-C hub", price: "0.195", stock: "18", deliveryHours: "30" }] }, deliversReceipts: true,
 };
 const refused = change => Object.keys(checkVendor({ ...valid, ...change }).errors ?? {});
 
@@ -30,7 +30,7 @@ test("a registration is stored in the units and formats the contracts use", () =
 
 test("every required field is reported by name", () => {
   assert.deepEqual(Object.keys(checkVendor({}).errors).sort(),
-    ["agentCard", "catalog", "contactEmail", "contactName", "deliversReceipts", "description", "name", "ownsWallet", "wallet"]);
+    ["agentCard", "catalog", "contactEmail", "contactName", "deliversReceipts", "description", "name", "wallet"]);
   assert.deepEqual(Object.keys(checkVendor(null).errors), ["form"]);
 });
 
@@ -59,10 +59,11 @@ test("products can come from the agent, a link or the form", () => {
   assert.deepEqual(refused({ catalog: { source: "link", url: "https://example.com/catalog.json" } }), []);
   assert.deepEqual(refused({ catalog: { source: "link", url: "http://example.com" } }), ["catalog.url"]);
   assert.deepEqual(refused({ catalog: { source: "manual", items: [] } }), ["catalog.items"]);
-  assert.deepEqual(refused({ catalog: { source: "manual", items: [{ name: "", price: "0", stock: "1.5", deliveryHours: "169" }] } }),
+  assert.deepEqual(refused({ catalog: { source: "manual", items: [{ name: "", price: "0", stock: "1.5", deliveryHours: "8761" }] } }),
     ["catalog.items.0.name", "catalog.items.0.price", "catalog.items.0.stock", "catalog.items.0.deliveryHours"]);
 });
 
-test("both agreements are required", () => {
-  assert.deepEqual(refused({ ownsWallet: false, deliversReceipts: false }), ["ownsWallet", "deliversReceipts"]);
+test("delivery receipts are required and a signature must look like one", () => {
+  assert.deepEqual(refused({ deliversReceipts: false }), ["deliversReceipts"]);
+  assert.deepEqual(refused({ signature: "signed" }), ["signature"]);
 });
