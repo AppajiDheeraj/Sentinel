@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { decide } from "@sentinel/engine/agents";
 import { parsePaymentQuote, usdc } from "@sentinel/engine/purchases";
-import type { Offer } from "@sentinel/engine/sellers";
+import type { Exchange, Offer } from "@sentinel/engine/sellers";
 import { Card, CardText, Field, Fields } from "chat";
 import { reviewCard, slackText, type ThreadState } from "@sentinel/engine/slack";
 import { asksAboutVendors, describeShortlist, readShortlist, recordFallback, vendorName } from "./shortlist";
@@ -80,7 +80,7 @@ async function answerVendors(bot: Bot, threadId: string) {
  * as a new run with its own approval. Without a backup, say so.
  */
 export async function startFallback(run: { task: ThreadState["task"] & object; threadId: string; owner?: string; request: string },
-  refused: Offer, outcome: { status?: string; summary: string }, next?: Offer, backups: Offer[] = []) {
+  refused: Offer, outcome: { status?: string; summary: string }, next?: Offer, backups: Offer[] = [], conversation?: Exchange[]) {
   const { sentinelSlack: bot } = await import("./slack");
   if (!bot) return;
   await bot.initialize();
@@ -121,6 +121,6 @@ export async function startFallback(run: { task: ThreadState["task"] & object; t
   await appendLog(bot, threadId, { kind: "run", id: messageId, quote: next });
   const token = `sentinel-payment-${randomUUID()}`;
   const started = await start(purchaseWorkflow, [{ request: run.request, task: run.task, owner: run.owner, threadId, messageId, token,
-    fallback: { offer: next, backups, refused: refusedName } }], { hook: { token } });
+    fallback: { offer: next, backups, refused: refusedName, conversation } }], { hook: { token } });
   await thread.setState({ runId: started.runId, messageId }).catch(error => console.error("Could not save fallback run", started.runId, error));
 }

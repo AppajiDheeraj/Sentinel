@@ -2,7 +2,7 @@
 
 import { ArrowRightLeft, Check, ChevronDown, CircleSlash, Clock, Loader, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { products, sellers, type Exchange } from "@sentinel/engine/sellers";
+import { deliveryText, products, sellers, type Exchange } from "@sentinel/engine/sellers";
 import type { AgentNote, TaskProgress } from "@sentinel/engine/slack";
 import { AgentAvatar, FaceStack } from "./Avatar";
 import { formatUsdc, shortWallet, type Receipt, type ReceiptAction, type TaskDetail, type VendorRecord } from "./api";
@@ -147,7 +147,7 @@ function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: 
               <div className="approval-title">{pending ? `Approve ${formatUsdc(quote.amount)}?` : `${formatUsdc(quote.amount)} to ${seller?.name ?? vendor?.name ?? "an unlisted wallet"}`}</div>
               <span className={`status-pill ${pill.tone}`}>{pill.icon} {pill.label}</span>
             </div>
-            {offer && <div className="approval-sub">{offer.quantity} × {products[offer.product]} · {offer.deliveryHours}h delivery estimate</div>}
+            {offer && <div className="approval-sub">{offer.quantity} × {products[offer.product]} · Delivery {offer.deliveryHours ? "in " : ""}{deliveryText(offer)}</div>}
             {offer && !vendor && run.notes?.find(note => note.agent === "Guardian") &&
               <div className="approval-sub">{run.notes.find(note => note.agent === "Guardian")?.text}</div>}
             <div className="approval-sub"><Inline text={summary} /></div>

@@ -10,6 +10,11 @@
     "dev": "npm run dev --workspace @sentinel/web",
     "build": "npm run build --workspace @sentinel/web",
     "start": "npm run start --workspace @sentinel/web",
-    "test": "node --test packages/engine/test/*.test.ts apps/web/test/*.test.mjs"
+    "test": "node --test contracts/test/*.test.mjs packages/engine/test/*.test.ts apps/web/test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@foundry-rs/anvil": "1.7.1",
+    "@openzeppelin/contracts": "5.6.1",
+    "solc": "0.8.34"
   }
 }

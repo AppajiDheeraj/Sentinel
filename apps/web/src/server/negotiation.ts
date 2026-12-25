@@ -2,11 +2,11 @@ import { activeSellers, verifyCard, proofUri } from "@sentinel/engine/registry";
 import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from "@a2a-js/sdk/client";
 import { dollars, usdc, type Task } from "@sentinel/engine/purchases";
 import { tierBudget, type Spent, type Tiers } from "@sentinel/engine/trust";
-import { approvedSellers, products, type Exchange, type Offer, type Purchase, type SellerId } from "@sentinel/engine/sellers";
+import { approvedSellers, products, type Exchange, type Goods, type Offer, type Purchase, type SellerId } from "@sentinel/engine/sellers";
 import { agentPath, cardPath, message, messageData, responseSchema, type SellerRequest } from "./a2a";
 import type { Candidate } from "./shortlist";
 
-const patterns = {
+export const goodsPatterns = {
   "wireless-mouse": "wireless (?:mouse|mice)",
   "usb-c-hub": "usb-c hubs?",
   "mechanical-keyboard": "mechanical keyboards?",
@@ -14,8 +14,8 @@ const patterns = {
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function planRequest(description: string, now: number): Purchase | undefined {
-  for (const product of Object.keys(patterns) as Purchase["product"][]) {
-    const match = new RegExp(`^buy\\s+(one|[1-9]\\d{0,2})\\s+${patterns[product]}\\b`, "i").exec(description.trim());
+  for (const product of Object.keys(goodsPatterns) as Purchase["product"][]) {
+    const match = new RegExp(`^buy\\s+(one|[1-9]\\d{0,2})\\s+${goodsPatterns[product]}\\b`, "i").exec(description.trim());
     if (!match) continue;
     const quantity = match[1].toLowerCase() === "one" ? 1 : Number(match[1]);
     if (quantity > 100) return;
@@ -49,9 +49,9 @@ export async function negotiatePurchase(task: Task, origin: string, tiers: Tiers
     transports: [new JsonRpcTransportFactory({ fetchImpl: boundedFetch })],
   });
   const conversation: Exchange[] = [];
-  const offers: Offer[] = [];
+  const offers: (Offer & { product: Goods })[] = [];
   const invalid: Offer[] = [];
-  const finalize = new Map<string, (offer: Offer) => Promise<boolean>>();
+  const finalize = new Map<string, (offer: Offer & { product: Goods }) => Promise<boolean>>();
   const candidates: Candidate[] = approvedSellers(task.vendors).filter(seller => !selected.includes(seller)).map(seller => {
     const tier = tiers[seller.id];
     return { sellerId: seller.id, tier, state: "not-contacted", note: !registry.some(v => v.id === seller.id) ? "Not active in the vendor registry."
@@ -138,7 +138,7 @@ export async function negotiatePurchase(task: Task, origin: string, tiers: Tiers
 /** Confirm a ranked backup offer with its seller before asking the owner to approve it. */
 export async function acceptOffer(origin: string, offer: Offer) {
   const seller = approvedSellers([{ wallet: offer.payee }]).find(entry => entry.id === offer.sellerId);
-  if (!seller || offer.expiresAt <= Date.now()) return false;
+  if (!seller || offer.expiresAt <= Date.now() || !isGoodsOffer(offer)) return false;
   const cardResolver = new DefaultAgentCardResolver({ fetchImpl: boundedFetch });
   const card = await cardResolver.resolve(origin, cardPath(seller.id));
   const vendor = (await activeSellers(true)).find(v => v.id === seller.id);
@@ -155,7 +155,9 @@ export async function acceptOffer(origin: string, offer: Offer) {
   return data.kind === "accepted" && JSON.stringify(data.offer) === JSON.stringify(offer);
 }
 
-function matches(offer: Offer | undefined, request: Purchase, sellerId: SellerId): offer is Offer {
+const isGoodsOffer = (offer: Offer): offer is Offer & { product: Goods } => offer.product !== "price-report";
+
+function matches(offer: Offer | undefined, request: Purchase, sellerId: SellerId): offer is Offer & { product: Goods } {
   const now = Date.now();
   return !!offer && offer.product === request.product && offer.quantity === request.quantity &&
     offer.sellerId === sellerId && offer.expiresAt > now && offer.expiresAt <= now + 30 * 60_000 &&

@@ -2,7 +2,13 @@
   
 # Sentinel
 
-**Tell it what to buy. AI agents find a vendor and negotiate. A smart contract decides whether the money moves.**
+**You can persuade an agent. You can't persuade a contract.**
+
+### [Try to rob Sentinel →](https://sentinel-rouge-delta.vercel.app/rob)
+
+Talk our AI agent into a bad payment and watch the contract refuse it. The page links to the latest failed transaction.
+
+**[See a real refused robbery on BaseScan](https://sepolia.basescan.org/tx/0x24420bf46fd9f020c70b393559a7d5ca2c3cff68bf4272261ad39358c3b81d24).** The agent agreed to send 0.60 USDC to a swapped wallet. The contract refused with `VendorNotEligible`, and 0 USDC moved.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
@@ -38,6 +44,7 @@ Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle'
 ### Buying
 
 - **Plain-language tasks.** Ask for an item and a quantity, with an optional delivery deadline.
+- **Paid data.** `Buy price data for wireless mice` calls an API that answers HTTP 402 with a price. The agent pays through the mandate and asks again with proof of payment.
 - **Real negotiation.** Negotiator asks each eligible vendor for a quote, counters it, and compares the results over the A2A protocol.
 - **Trust before price.** Offers from Tier 2 vendors rank first. Price breaks ties, then delivery time.
 - **Automatic fallback.** If the contract refuses a vendor, Sentinel confirms the next best offer and starts a new run under the same approval rules.
@@ -53,6 +60,8 @@ Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle'
 ### Payment safety
 
 - **Limits enforced on-chain.** `SentinelMandate` checks the agent, vendor, tier cap, payment count, budget, and expiry on every payment.
+- **Three layers.** Guardian checks the wallet and limits in code, then an AI judge reads the seller's messages. The judge can only add an alarm, and an alarm sends the offer to you even below your automatic limit. The contract decides last and trusts neither.
+- **Refusals you can look up.** With live payments on, the agent also sends the swapped-wallet payment, so the refusal is a failed transaction on BaseScan. The app only does this for payments the contract already refuses.
 - **Wallet-swap detection.** Vendors sign a message that ties their name to a wallet. Guardian flags an offer that asks for payment anywhere else.
 - **A wallet per account.** Each account can have its own agent wallet, with its key encrypted using AES-256-GCM.
 - **No double payments.** Each run reserves its payment before broadcasting. An uncertain broadcast is never retried.
@@ -172,6 +181,13 @@ sequenceDiagram
 | All allowed payments have been used | `PaymentLimitReached` |
 | The mandate has expired | `MandateExpired` |
 | The mandate is paused or has ended | `MandatePausedError`, `MandateEndedError` |
+| The amount is zero | `ZeroAmount` |
+
+`npm test` sends a real transaction for each of these on a local chain and checks that it fails and moves nothing. To confirm that the contracts on Base Sepolia run this same source:
+
+```sh
+node --env-file=apps/web/.env scripts/check-contracts.mjs
+```
 
 ## Tech stack
 
@@ -250,7 +266,13 @@ Use the existing Base Sepolia deployment for local testing. If you need your own
 
 5. **Choose the delivery behavior.** By default, `SENTINEL_BAD_VENDOR` is `Vendor 4`, which skips minting. Set it to `none` to enable normal fulfillment for all sellers. Restart the app after changing the environment.
 
-6. **Verify the vendors.** Run this read-only check from the repository root.
+6. **Open Rob Sentinel.** The `/rob` page needs its own mandate, whose agent is the `SENTINEL_AGENT_PRIVATE_KEY` wallet.
+   - Run the app locally with live payments on and without `SENTINEL_AGENT_KEY_ENCRYPTION_KEY`, so new tasks use that shared agent.
+   - Create a task named `Rob Sentinel arena` with budget 1.00, Tier 2 cap 0.80, Tier 1 cap 0.50, count 3, hours 720 and no automatic limit. The name matches no product, so nothing is ordered.
+   - Copy the mandate ID from the task details to `SENTINEL_ARENA_MANDATE_ID`, and never order from that mandate. Set the same agent key on the deployment and keep a little Base Sepolia ETH in the agent wallet.
+   - Each attempt makes two Gemini calls. The free tier allows 15 calls a minute per model, so use a paid key for a live audience.
+
+7. **Verify the vendors.** Run this read-only check from the repository root.
 
    ```sh
    node --env-file=apps/web/.env scripts/check-vendors.mjs
@@ -275,9 +297,9 @@ Use the existing Base Sepolia deployment for local testing. If you need your own
 
 1. Configure Slack and Redis as above. Fund the owner with at least 5.65 testnet USDC from [Circle's faucet](https://faucet.circle.com) and give the owner, agent and delivering vendors Base Sepolia ETH for gas. The owner and agent must differ. Start with Vendor 1 at Tier 1 and Vendors 2-4 at Tier 2. Set `SENTINEL_LIVE_PAYMENTS=true` and `SENTINEL_BAD_VENDOR=Vendor 4` and run `npm run dev`.
 2. Sign in, open New task, connect the owner, and confirm 84532. Enter `Buy 10 wireless mice`, budget 1.00, Tier 2 cap 0.75, Tier 1 cap 0.80, count 1, hours 24. Leave automatic approval blank. Create task on-chain. Confirm allowance if requested, then creation. Verify the creation link and mandate ID.
-3. Negotiation starts automatically. Inspect Guardian for Vendor 3's swapped wallet and VendorNotEligible simulation. Approve only Vendor 1 at 0.76 USDC. Check the Paid transaction and payment ID, then the mint transaction and buyer NFT in Receipts. Choose Delivered properly and confirm with the same wallet. Verify Tier 2 and one additional positive in Vendors.
+3. Negotiation starts automatically. Inspect Guardian for Vendor 3's swapped wallet and the failed VendorNotEligible transaction. Approve only Vendor 1 at 0.76 USDC. Check the Paid transaction and payment ID, then the mint transaction and buyer NFT in Receipts. Choose Delivered properly and confirm with the same wallet. Verify Tier 2 and one additional positive in Vendors.
 4. Create `Buy 20 USB-C hubs` with budget 4.00, Tier 2 cap 4.00, Tier 1 disabled, count 1, hours 24. Only Vendor 4 has stock. Approve 3.64 USDC. Verify the confirmed payment and **NFT skipped** status. Wait for the negativeDelay countdown and sign Not received. With threshold 1 the payment shows Tier 0 and the vendor disappears.
-5. To isolate the attack, create `Buy 10 wireless mice` with budget 0.65, both caps 0.65, count 1 and hours 1. Only the swapped 0.60 USDC offer fits. Verify the refusal and no Paid event. The probe never broadcasts. Escrow remains in the mandate until spent or refunded through the contract.
+5. To isolate the attack, create `Buy 10 wireless mice` with budget 0.65, both caps 0.65, count 1 and hours 1. Only the swapped 0.60 USDC offer fits. Verify the refusal and no Paid event. The agent sends that payment for real and it fails on BaseScan. With live payments off, it is only simulated. Escrow remains in the mandate until spent or refunded through the contract.
 
 Never resend a payment with uncertain broadcast status. Check BaseScan and the agent history first. Redis keeps a reservation for each run beyond the maximum mandate lifetime.
 
@@ -288,9 +310,9 @@ Never resend a payment with uncertain broadcast status. Check BaseScan and the a
 ```text
 apps/web          Next.js app: landing page, dashboard, API routes, workflow
 packages/engine   Agents, mandate checks, vendor registry, Slack cards
-contracts         Solidity contracts
+contracts         Solidity contracts and their tests
 docs              Pitch deck, Slack manifest, demo video, diagrams
-scripts           Read-only vendor registry check
+scripts           Read-only checks of the vendor registry and deployed contracts
 vendor-cards.json Signed wallet proofs for the demo vendors
 ```
 

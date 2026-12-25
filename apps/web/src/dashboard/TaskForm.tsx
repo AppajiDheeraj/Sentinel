@@ -111,7 +111,7 @@ export function TaskForm({ account, task, vendors, onSubmit, onCancel, onSeeVend
         </button>}
         {field("budget", "Total budget (USDC)", { inputMode: "decimal" })}
       </>}
-      {field("description", "Task", { maxLength: 150, placeholder: "Buy 10 wireless mice", required: true, autoFocus: !editing })}
+      {field("description", "Task", { maxLength: 150, placeholder: "Buy 10 wireless mice", required: true, autoFocus: !editing }, editing ? undefined : "You can also buy from a paid API: Buy price data for wireless mice")}
       <label className="check">
         <input disabled={saving || !!created} type="checkbox" checked={!values.trustedOnly} onChange={(e) => setValues((v) => ({ ...v, trustedOnly: !e.target.checked }))} />
         Also buy from Tier 1 vendors
