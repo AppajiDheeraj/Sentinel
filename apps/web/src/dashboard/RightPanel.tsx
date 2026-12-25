@@ -1,12 +1,12 @@
 "use client";
 
-import { sellers } from "@sentinel/engine/sellers";
+import { sellerIdOf } from "@sentinel/engine/sellers";
 import { useEffect, useRef } from "react";
 import { ChevronsRight, ExternalLink, Pencil } from "lucide-react";
 import { AgentAvatar } from "./Avatar";
 import { formatUsdc, shortWallet, type TaskDetail, type TaskInput, type VendorRecord } from "./api";
-import { TIERS, type Tier } from "@sentinel/engine/trust";
-import { CREW, type AgentId } from "./crew";
+import { TIERS } from "@sentinel/engine/trust";
+import { CREW, vendorMascot, type AgentId } from "./crew";
 import { TaskForm } from "./TaskForm";
 import { RefundPanel } from "./RefundPanel";
 
@@ -44,9 +44,10 @@ export function RightPanel({ account, mode, detail, vendors, onMode, onCreate, o
   const [dot, label] = presence(detail);
   const busy = busyAgents(detail);
   const task = detail?.task;
-  const taskVendors = sellers.filter(seller => vendors.some(v => v.id === seller.id)
-    || task?.vendors.some(vendor => vendor.wallet.toLowerCase() === seller.wallet)
-    || Object.values(detail?.runs ?? {}).some(run => run.offer?.sellerId === seller.id));
+  // Vendors that list the item. Tasks without an order show everyone they may buy from. Current records carry the tier.
+  const selling = task?.order?.matches.map(match => sellerIdOf(match.wallet));
+  const taskVendors = (task?.vendors ?? []).map(({ name, wallet }) => ({ id: sellerIdOf(wallet), name, wallet: wallet as string }))
+    .filter(vendor => !selling || selling.includes(vendor.id));
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (window.matchMedia("(max-width: 1180px)").matches) closeButton.current?.focus();
@@ -80,6 +81,7 @@ export function RightPanel({ account, mode, detail, vendors, onMode, onCreate, o
           </div>
           <div className="panel-group">
             <p className="task-description">{task.description}</p>
+            {task.request && <p className="field-hint task-request">You wrote: {task.request}</p>}
             <dl className="facts">
               <div><dt>Vendors allowed</dt><dd>{task.trustedOnly ? "Tier 2 only" : "Tier 2 and Tier 1"}</dd></div>
               <div><dt>Tier 2 limit</dt><dd>{formatUsdc(task.tier2Budget ?? task.budget)}</dd></div>
@@ -99,7 +101,7 @@ export function RightPanel({ account, mode, detail, vendors, onMode, onCreate, o
             Vendors <span className="tag">{taskVendors.length}</span>
           </div>
           <ul className="panel-group vendor-list">
-            {taskVendors.map(seller => <SellerAgent key={seller.id} seller={seller} onOpen={() => onVendor(seller.id)} tier={vendors.find(v => v.id === seller.id)?.tier} />)}
+            {taskVendors.map(seller => <SellerAgent key={seller.id} seller={seller} onOpen={() => onVendor(seller.id)} current={vendors.find(v => v.id === seller.id)} />)}
           </ul>
           {detail.slackUrl && <a className="btn secondary panel-link" href={detail.slackUrl} target="_blank" rel="noreferrer">
             Open thread in Slack <ExternalLink size={14} />
@@ -128,24 +130,24 @@ export function RightPanel({ account, mode, detail, vendors, onMode, onCreate, o
   );
 }
 
-/** A demo vendor and its A2A seller agent: mascot, trust tier, wallet, and Agent Card. */
-function SellerAgent({ seller, tier, onOpen }: { seller: (typeof sellers)[number]; tier?: Tier; onOpen: () => void }) {
+/** A vendor and its A2A seller agent: mascot, trust tier, wallet, and Agent Card. */
+function SellerAgent({ seller, current, onOpen }: { seller: { id: string; name: string; wallet: string }; current?: VendorRecord; onOpen: () => void }) {
   return (
     <li className="vendor-row seller-agent">
-      <span className="vendor-tile"><AgentAvatar id={seller.id} size={28} /></span>
+      <span className="vendor-tile"><AgentAvatar id={vendorMascot(seller.id, seller.name)} size={28} /></span>
       <div className="vendor-main">
         <div className="vendor-name"><a href={`/dashboard?vendor=${seller.id}`} onClick={event => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onOpen();
-        }}>{seller.name}</a> {tier !== undefined && <span className={`status-pill ${TIERS[tier].tone}`}>{TIERS[tier].label}</span>}</div>
-        <div className="vendor-wallet" title={seller.wallet}>{seller.walletLabel} · <span className="mono">{shortWallet(seller.wallet)}</span></div>
+        }}>{seller.name}</a> {current && <span className={`status-pill ${TIERS[current.tier].tone}`}>{TIERS[current.tier].label}</span>}</div>
+        <div className="vendor-wallet" title={seller.wallet}>Wallet · <span className="mono">{shortWallet(seller.wallet)}</span></div>
         <div className="seller-meta">
           <span className="seller-proto">A2A 1.0 · JSON-RPC</span>
-          <a href={`/api/a2a/${seller.id}/.well-known/agent-card.json`} target="_blank" rel="noreferrer"
+          {current && <a href={current.agentCard} target="_blank" rel="noreferrer"
             aria-label={`${seller.name} Agent Card (opens in a new tab)`}>
             Agent Card <ExternalLink size={11} aria-hidden />
-          </a>
+          </a>}
         </div>
       </div>
     </li>

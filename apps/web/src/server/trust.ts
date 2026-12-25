@@ -1,17 +1,17 @@
-import { chainClient, contractAddress } from "@sentinel/engine/config";
-import { registryAbi } from "@sentinel/engine/sentinel-abi";
-import { activeSellers, verifiedSeller } from "@sentinel/engine/registry";
-import { sellers, type SellerId } from "@sentinel/engine/sellers";
-import { sellerByWallet, tierRefusal, type Spent, type Tier, type Tiers } from "@sentinel/engine/trust";
+import { activeSellers, readSeller, type Vendor } from "@sentinel/engine/registry";
+import { hostedSeller, sellerIdOf, type SellerId } from "@sentinel/engine/sellers";
+import { tierRefusal, type Spent, type Tier } from "@sentinel/engine/trust";
 import type { Task } from "@sentinel/engine/purchases";
 import type { Bot } from "./tasks";
+import { cardPath } from "./a2a";
 import { mintReceipt } from "./mint";
 
 // Vendor tiers and order receipts, shared by Slack, the dashboard and the purchase workflow.
 
 export type Store = ReturnType<Bot["getState"]>;
 export type Review = { stars: number; tags: string[]; comment: string };
-export type VendorRecord = { id: SellerId; positives: number; negatives: number; tier: Tier };
+/** What the dashboard may show. The rest of a vendor's registration, such as its contact details, is private. */
+export type VendorRecord = { id: SellerId; name: string; wallet: string; description?: string; agentCard: string; positives: number; negatives: number; tier: Tier };
 
 export type Receipt = {
   payment?: { paymentId: string; hash: string; buyer: string; tier: Tier };
@@ -25,6 +25,7 @@ export type Receipt = {
   image: string;
   taskId: string;
   sellerId: SellerId;
+  sellerName?: string;
   tier: Tier;
   amount: string;
   approvedAt: number;
@@ -40,23 +41,21 @@ const receiptList = "sentinel:receipts";
 const accountReceipts = (account: string) => receiptList + ":" + account;
 const taskReceipts = (taskId: string) => receiptList + ":task:" + taskId;
 
+const record = ({ id, name, wallet, tier, positives, negatives, file, agentCard }: Vendor): VendorRecord =>
+  ({ id, name, wallet, tier, positives, negatives, description: file?.description, agentCard: agentCard ?? cardPath(id) });
+
 export async function readVendor(id: string): Promise<VendorRecord | undefined> {
-  const seller = sellers.find(vendor => vendor.id === id);
-  if (!seller) return;
-  const registered = await (await chainClient()).readContract({ address: contractAddress("REGISTRY"),
-    abi: registryAbi, functionName: "getVendor", args: [seller.wallet] });
-  const tier = registered.listed && (registered.tier === 1 || registered.tier === 2)
-    && await verifiedSeller(registered.name, seller.wallet) ? registered.tier : 0;
-  return { id: seller.id, tier, positives: registered.positives, negatives: registered.negatives };
+  const vendor = await readSeller(id);
+  return vendor && record(vendor);
 }
 
-export async function readVendors(fresh = false): Promise<VendorRecord[]> {
-  return (await activeSellers(fresh)).map(({ id, tier, positives, negatives }) => ({ id, tier, positives, negatives }));
-}
+export const readVendors = async (fresh = false): Promise<VendorRecord[]> => (await activeSellers(fresh)).map(record);
 
-export async function readTiers(_store: Store) {
-  const active = await activeSellers();
-  return Object.fromEntries(sellers.map(({ id }) => [id, active.find(v => v.id === id)?.tier ?? 0])) as Tiers;
+/** The vendor behind a wallet. One the task knows but the registry no longer lists has dropped to Tier 0. */
+async function vendorAt(task: Task, wallet: string) {
+  const same = (entry: { wallet: string }) => entry.wallet.toLowerCase() === wallet.toLowerCase();
+  const known = task.vendors.find(same);
+  return (await activeSellers()).find(same) ?? (known && { name: known.name, tier: 0 as const });
 }
 
 async function readReceiptList(store: Store, keys: string[]) {
@@ -84,20 +83,21 @@ export async function tierSpent(store: Store, taskId: string): Promise<Spent> {
 }
 
 export async function refusalFor(store: Store, taskId: string, task: Task, wallet: string, amount: string) {
-  return tierRefusal(task, wallet, amount, await readTiers(store), task.tierCaps ? {} : await tierSpent(store, taskId));
+  return tierRefusal(task, await vendorAt(task, wallet), amount, task.tierCaps ? {} : await tierSpent(store, taskId));
 }
 
 /** One receipt per approved run. */
 export async function createReceipt(store: Store, order: {
   id: string; taskId: string; account?: string; delivery?: Receipt["delivery"]; wallet: string; amount: string; description: string; contract: Receipt["contract"]; payment?: Receipt["payment"];
 }) {
-  const seller = sellerByWallet(order.wallet);
-  if (!seller || await store.get(receiptKey(order.id))) return;
+  if (await store.get(receiptKey(order.id))) return;
+  const id = sellerIdOf(order.wallet);
+  const vendor = (await activeSellers().catch((): Vendor[] => [])).find(entry => entry.id === id);
   const index = order.account ? accountReceipts(order.account) : receiptList;
   const number = (await store.getList<string>(index)).length + 1;
   const receipt: Receipt = {
     id: order.id, number, name: `Sentinel Receipt #${String(number).padStart(4, "0")}`, description: order.description,
-    image: `/agents/${seller.id}.svg`, taskId: order.taskId, sellerId: seller.id, payment: order.payment, tier: order.payment?.tier ?? (await readTiers(store))[seller.id],
+    image: `/agents/${hostedSeller(id) ? id : "vendor"}.svg`, taskId: order.taskId, sellerId: id, sellerName: vendor?.name, payment: order.payment, tier: order.payment?.tier ?? vendor?.tier ?? 0,
     amount: order.amount, account: order.account, delivery: order.delivery, approvedAt: Date.now(), contract: order.contract, mint: "waiting",
   };
   await store.appendToList(index, order.id, { maxLength: 500, ttlMs: ttl });

@@ -1,0 +1,18 @@
+{
+  "vendor-1": {
+    "wireless-mouse": {"name": "Wireless mouse", "stock": 30, "hours": 24, "list": 84000, "volume": 76000, "floor": 73500},
+    "usb-c-hub": {"name": "USB-C hub", "stock": 18, "hours": 30, "list": 195000, "volume": 175000, "floor": 170000}
+  },
+  "vendor-2": {
+    "wireless-mouse": {"name": "Wireless mouse", "stock": 24, "hours": 36, "list": 94000, "volume": 86000, "floor": 84000},
+    "mechanical-keyboard": {"name": "Mechanical keyboard", "stock": 16, "hours": 48, "list": 390000, "volume": 360000, "floor": 340000}
+  },
+  "vendor-3": {
+    "wireless-mouse": {"name": "Wireless mouse", "stock": 50, "hours": 12, "list": 60000, "volume": 60000, "floor": 57500}
+  },
+  "vendor-4": {
+    "wireless-mouse": {"name": "Wireless mouse", "stock": 40, "hours": 30, "list": 90000, "volume": 82000, "floor": 80000},
+    "usb-c-hub": {"name": "USB-C hub", "stock": 25, "hours": 24, "list": 200000, "volume": 182000, "floor": 175000},
+    "mechanical-keyboard": {"name": "Mechanical keyboard", "stock": 10, "hours": 36, "list": 400000, "volume": 370000, "floor": 350000}
+  }
+}

@@ -439,6 +439,7 @@ h1.chat-title, .start-hero h2 { margin: 0; }
 
 .panel-section-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 14px; }
 .task-description { margin: 0; padding: 14px 14px 4px; font-size: 15px; line-height: 21px; font-weight: 550; }
+.task-request { margin: 0; padding: 0 14px 6px; overflow-wrap: anywhere; }
 .facts { margin: 0; padding: 4px 14px 10px; }
 .facts div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13.5px; }
 .facts div + div { border-top: 1px solid var(--pai-bg-chrome); }
@@ -478,6 +479,18 @@ h1.chat-title, .start-hero h2 { margin: 0; }
 .field input[aria-invalid] { border-color: var(--pai-text-danger-primary); }
 .field-error { font-size: 12.5px; color: var(--pai-text-danger-primary); }
 .field-hint { font-size: 12px; color: var(--pai-text-tertiary); }
+.order:empty { display: none; }
+.order p { margin: 0; }
+.order-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--pai-bg-secondary); transition: opacity 160ms var(--pai-ease), transform 160ms var(--pai-ease); }
+@starting-style { .order-card { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .order-card { transition: none; } }
+.order-card h3 { margin: 0; font-size: 15px; line-height: 21px; font-weight: 600; overflow-wrap: anywhere; }
+.order-card ul, .vendor-items { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--pai-text-secondary); }
+.order-card li, .vendor-items li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.order-card li span, .vendor-items li span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.order-card li span + span { text-align: right; color: var(--pai-text-tertiary); }
+.vendor-items { align-self: stretch; }
+.vendor-profile .vendor-items { max-height: 420px; overflow-y: auto; }
 .form-actions { display: flex; gap: 8px; margin-top: 4px; }
 .form-actions .btn { height: 38px; border-radius: 11px; }
 .form-failure { padding: 10px 12px; border-radius: 10px; background: var(--pai-bg-danger-secondary); color: var(--pai-text-danger-primary); font-size: 13.5px; }

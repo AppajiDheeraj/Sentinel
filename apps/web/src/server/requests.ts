@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { decide } from "@sentinel/engine/agents";
 import { parsePaymentQuote, usdc } from "@sentinel/engine/purchases";
-import type { Exchange, Offer } from "@sentinel/engine/sellers";
+import { sellerName, type Exchange, type Offer } from "@sentinel/engine/sellers";
 import { Card, CardText, Field, Fields } from "chat";
 import { reviewCard, slackText, type ThreadState } from "@sentinel/engine/slack";
-import { asksAboutVendors, describeShortlist, readShortlist, recordFallback, vendorName } from "./shortlist";
+import { asksAboutVendors, describeShortlist, readShortlist, recordFallback } from "./shortlist";
 import { start } from "workflow/api";
 import { purchaseWorkflow } from "./purchase-workflow";
 import { appendLog, progressKey, readTask, reply, webThread, type Bot } from "./tasks";
@@ -85,12 +85,12 @@ export async function startFallback(run: { task: ThreadState["task"] & object; t
   if (!bot) return;
   await bot.initialize();
   const { threadId } = run;
-  const refusedName = vendorName(refused.sellerId);
+  const refusedName = sellerName(refused);
   const reason = outcome.summary;
   // A contract revert and Sentinel's own registry check (which mirrors the contract's tier rule) read differently.
   const refuser = outcome.status === "rejected" ? "The mandate contract" : "Sentinel's vendor check";
   await recordFallback(bot.getState(), threadId, refused.sellerId, reason, next?.sellerId);
-  const nextName = next && vendorName(next.sellerId);
+  const nextName = next && sellerName(next);
   const headline = next ? `${refusedName} was refused. Next best: ${nextName} at ${usdc(next.amount)}.` : `${refusedName} was refused, and no backup offer is left.`;
   if (!webThread(threadId)) {
     await bot.thread(threadId).post(Card({

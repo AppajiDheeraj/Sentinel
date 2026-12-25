@@ -1,11 +1,10 @@
 import { chainClient, contractAddress } from "@sentinel/engine/config";
-import { usdc } from "@sentinel/engine/purchases";
+import { usdc, type Task } from "@sentinel/engine/purchases";
 import { mandateAbi } from "@sentinel/engine/sentinel-abi";
-import { products, sellers, type Goods, type Offer } from "@sentinel/engine/sellers";
+import { sellerIdOf, sellers, type Offer } from "@sentinel/engine/sellers";
 import { keccak256, parseEventLogs, toHex, type Hex } from "viem";
 import { z } from "zod";
-import { catalogs } from "./a2a";
-import { goodsPatterns } from "./negotiation";
+import { vendorCatalogs, type VendorCatalog } from "./vendors";
 
 // A paid API. Vendor 2 sells price reports: the first request gets HTTP 402 with the price, and the buyer comes back
 // with proof of a mandate payment. The proof is the text behind the payment's on-chain hash, which only the payer knows.
@@ -16,21 +15,22 @@ export const dataPath = "/api/data/prices";
 export const paymentHeader = "x-sentinel-payment";
 const network = "eip155:84532";
 
-export const isGoods = (value: unknown): value is Goods => typeof value === "string" && Object.hasOwn(goodsPatterns, value);
+/** The product a report order asks about, as the first matching vendor lists it. */
+export const reportProduct = (task: Pick<Task, "order">) => task.order?.kind === "report" ? task.order.matches[0].product : undefined;
 
-/** "Buy price data for wireless mice" names a report instead of goods. */
-export function planData(description: string): Goods | undefined {
-  for (const product of Object.keys(goodsPatterns) as Goods[]) {
-    if (new RegExp(`^buy\\s+(?:the\\s+)?price\\s+data\\s+(?:for|on)\\s+${goodsPatterns[product]}\\b`, "i").test(description.trim())) return product;
-  }
-}
+/** What a payment is for. A report payment names its product, so it cannot unlock another report. */
+const reportSubject = (product: string) => `Price report: ${product}`;
+export const paymentSubject = (task: Pick<Task, "order" | "description">) => {
+  const product = reportProduct(task);
+  return product ? reportSubject(product) : task.description;
+};
 
 /** Everything the payment was for. Its hash goes on-chain as the payment's reason. */
-export const paymentReason = (taskId: string, runId: string, description: string, wallet: string, amount: string) =>
-  JSON.stringify([taskId, runId, description, wallet, amount]);
+export const paymentReason = (taskId: string, runId: string, subject: string, wallet: string, amount: string) =>
+  JSON.stringify([taskId, runId, subject, wallet, amount]);
 
 const terms = z.object({ payTo: z.string().regex(/^0x[0-9a-fA-F]{40}$/), amount: z.string().regex(/^[1-9]\d{0,23}$/), asset: z.literal("USDC"), network: z.literal(network), expiresAt: z.number().int() });
-const report = z.object({ product: z.string(), sellers: z.array(z.object({ name: z.string(), opening: z.string(), negotiated: z.string(), stock: z.number(), deliveryHours: z.number() })) });
+const report = z.object({ product: z.string(), sellers: z.array(z.object({ name: z.string(), opening: z.string().optional(), stock: z.number().optional(), deliveryHours: z.number().optional() })) });
 const proofSchema = z.object({ hash: z.string().regex(/^0x[0-9a-f]{64}$/i), reason: z.string().max(1_000) });
 
 const paymentRequired = (error: string) => Response.json({
@@ -41,27 +41,31 @@ const paymentRequired = (error: string) => Response.json({
 type Claim = (proof: string) => Promise<boolean>;
 const claimOnce: Claim = async proof => (await (await import("./accounts")).accountStore()).setIfNotExists("sentinel:data-proof:" + proof, true);
 
-export async function serveReport(request: Request, claim = claimOnce) {
+/** The market as its vendors describe it right now, read from their own catalogs. */
+function listings(product: string, catalogs: VendorCatalog[]) {
+  const name = catalogs.flatMap(entry => entry.items).find(item => (item.sku ?? item.name) === product)?.name.toLowerCase();
+  return name === undefined ? [] : catalogs.flatMap(({ vendor, items }) => items.filter(item => item.name.toLowerCase() === name)
+    .map(item => ({ name: vendor.name, opening: item.price, stock: item.stock, deliveryHours: item.deliveryHours })));
+}
+
+export async function serveReport(request: Request, claim = claimOnce, catalogs: () => Promise<VendorCatalog[]> = vendorCatalogs) {
   const product = new URL(request.url).searchParams.get("product");
-  if (!isGoods(product)) return Response.json({ error: "Choose a product from the catalog." }, { status: 400 });
+  const rows = product ? listings(product, await catalogs()) : [];
+  if (!product || !rows.length) return Response.json({ error: "Choose a product from the catalog." }, { status: 400 });
   const header = request.headers.get(paymentHeader);
   if (!header) return paymentRequired("Payment required.");
   const proof = await paidFor(product, header).catch(() => undefined);
   if (!proof) return paymentRequired("This payment does not cover the report.");
   if (!await claim(proof)) return paymentRequired("This payment was already used.");
-  return Response.json({ product, sellers: sellers.flatMap(({ id, name }) => {
-    const listing = catalogs[id][product];
-    return listing ? [{ name, opening: String(listing.list), negotiated: String(listing.volume), stock: listing.stock, deliveryHours: listing.hours }] : [];
-  }) }, { headers: { "Cache-Control": "private, no-store" } });
+  return Response.json({ product, sellers: rows }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 /** Returns the payment this proof stands for, or nothing when it does not cover the report. */
-async function paidFor(product: Goods, header: string) {
+async function paidFor(product: string, header: string) {
   if (header.length > 4_000) return;
   const { hash, reason } = proofSchema.parse(JSON.parse(Buffer.from(header, "base64url").toString("utf8")));
-  const [, , description] = z.array(z.string()).length(5).parse(JSON.parse(reason));
-  // The reason names the report, so a payment for one product cannot unlock another.
-  if (planData(description) !== product) return;
+  const [, , subject] = z.array(z.string()).length(5).parse(JSON.parse(reason));
+  if (subject !== reportSubject(product)) return;
   const receipt = await (await chainClient()).getTransactionReceipt({ hash: hash as Hex });
   const mandate = contractAddress("MANDATE").toLowerCase();
   const reasonHash = keccak256(toHex(reason));
@@ -71,26 +75,26 @@ async function paidFor(product: Goods, header: string) {
   return paid ? `${hash.toLowerCase()}:${reasonHash}` : undefined;
 }
 
-const reportUrl = (origin: string, product: Goods) => new URL(`${dataPath}?product=${product}`, origin);
+const reportUrl = (origin: string, product: string) => new URL(`${dataPath}?product=${encodeURIComponent(product)}`, origin);
 const options = () => ({ redirect: "error", signal: AbortSignal.timeout(20_000) }) as const;
 
 /** Ask for the report without paying and turn the 402 answer into an offer. The usual checks and approval follow. */
-export async function requestReport(origin: string, product: Goods, wallets: string[]): Promise<Offer | undefined> {
+export async function requestReport(origin: string, product: string, vendors: Task["vendors"]): Promise<Offer | undefined> {
   const response = await fetch(reportUrl(origin, product), options());
   if (response.status !== 402) return;
   const { payTo, amount, expiresAt } = terms.parse(await response.json());
   const payee = payTo.toLowerCase() as Offer["payee"];
-  const vendor = sellers.find(entry => entry.wallet === payee && wallets.some(wallet => wallet.toLowerCase() === payee));
+  const vendor = vendors.find(entry => entry.wallet.toLowerCase() === payee);
   if (!vendor) return;
-  return { id: crypto.randomUUID(), sellerId: vendor.id, product: "price-report", quantity: 1, amount, asset: "USDC", payee, deliveryHours: 0,
+  return { id: crypto.randomUUID(), sellerId: sellerIdOf(payee), sellerName: vendor.name, product: "price-report", productName: "Price report", quantity: 1, amount, asset: "USDC", payee, deliveryHours: 0,
     expiresAt: Math.min(expiresAt, Date.now() + 30 * 60_000) };
 }
 
 /** Repeat the request with proof of payment and format the answer for the task thread. */
-export async function collectReport(origin: string, product: Goods, hash: string, reason: string) {
+export async function collectReport(origin: string, product: string, item: string, hash: string, reason: string) {
   const response = await fetch(reportUrl(origin, product), { ...options(), headers: { [paymentHeader]: Buffer.from(JSON.stringify({ hash, reason })).toString("base64url") } });
   if (!response.ok) throw new Error(`The data API answered ${response.status}.`);
-  const rows = report.parse(await response.json()).sellers.sort((a, b) => Number(BigInt(a.negotiated) - BigInt(b.negotiated)));
-  return [`${products[product]} price report, paid for through your mandate:`,
-    ...rows.map(row => `${row.name}: opens at ${usdc(row.opening)} each, settles at ${usdc(row.negotiated)}. ${row.stock} in stock, ${row.deliveryHours}h delivery.`)].join("\n");
+  const rows = report.parse(await response.json()).sellers.sort((a, b) => Number(a.opening ?? Infinity) - Number(b.opening ?? Infinity) || 0);
+  return [`Price report for ${item}, paid for through your mandate:`,
+    ...rows.map(row => `${row.name}: ${[row.opening ? `opens at ${usdc(row.opening)} each` : "quotes on request", row.stock !== undefined && `${row.stock} in stock`, row.deliveryHours && `${row.deliveryHours}h delivery`].filter(Boolean).join(", ")}.`)].join("\n");
 }

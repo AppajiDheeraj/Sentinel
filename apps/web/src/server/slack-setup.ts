@@ -6,10 +6,11 @@ import { usdc, usdcDecimal, type Task } from "@sentinel/engine/purchases";
 import {
   Card, CardText, Checkboxes, Modal, SelectOption, slackText, slackThreadLink, taskLimits, TextInput, dashboardTaskUrl,
 } from "@sentinel/engine/slack";
+import { readOrder } from "./orders";
 import { InputError, parseDetails, patchTaskDetails, type TaskInput } from "./task-input";
 import { accountTaskIds, assertBuyable, deleteTask, publishTask, readTask, updateTask, type Bot } from "./tasks";
 
-type Draft = ReturnType<typeof parseDetails>;
+type Draft = ReturnType<typeof parseDetails> & Pick<Task, "order" | "request">;
 const draftTtl = 30 * 60 * 1000;
 
 const alsoTier1 = (task?: Pick<Task, "trustedOnly">) => Checkboxes({
@@ -28,7 +29,8 @@ function reviewModal(key: string, draft: Draft) {
     title: "Review purchasing task",
     submitLabel: "Create task",
     children: [
-      CardText(slackText(draft.description)),
+      CardText(`*${slackText(draft.description)}*${draft.request ? `\nYou wrote: ${slackText(draft.request)}` : ""}`),
+      ...(draft.order ? [CardText(slackText(`Listed by ${draft.order.matches.length} ${draft.order.matches.length === 1 ? "vendor" : "vendors"} as ${[...new Set(draft.order.matches.map(match => match.name))].slice(0, 5).join(", ")}.`))] : []),
       taskLimits(draft, "Ends", new Date(draft.expiresAt).toISOString().slice(0, 16).replace("T", " ") + " UTC"),
       CardText(draft.trustedOnly ? `Tier 2 vendors only. Tier 2 budget: ${usdc(draft.tier2Budget)}.`
         : `Tier 2 budget: ${usdc(draft.tier2Budget)}. Tier 1 budget: ${usdc(draft.tier1Budget)}.`),
@@ -124,7 +126,7 @@ export function registerSetup(bot: Bot, channel: string) {
       submitLabel: "Next",
       children: [
         CardText("The simulated task and approvals appear in your private Sentinel conversation. The total budget is the sum of the enabled tier budgets."),
-        TextInput({ id: "description", label: "Task description", maxLength: 150, placeholder: "Buy 10 wireless mice" }),
+        TextInput({ id: "description", label: "Task description", maxLength: 150, placeholder: "10 wireless mice by Friday" }),
         alsoTier1(),
         TextInput({ id: "tier2Budget", label: "Tier 2 budget (USDC)", initialValue: "1.00" }),
         TextInput({ id: "tier1Budget", label: "Tier 1 budget (USDC), only if Tier 1 is allowed", initialValue: "0.80", optional: true }),
@@ -142,8 +144,12 @@ export function registerSetup(bot: Bot, channel: string) {
     if (process.env.SENTINEL_LIVE_PAYMENTS === "true") return { action: "errors", errors: { description: "Create live tasks in the dashboard with your wallet." } };
     let draft: Draft;
     try {
-      draft = parseDetails(formInput(event));
-      await assertBuyable(bot, { ...draft, vendors: await registryVendors() });
+      const input = formInput(event);
+      const { description } = parseDetails(input);
+      const [reading] = await Promise.all([readOrder(description, true), assertBuyable({ trustedOnly: input.trustedOnly })]);
+      // A limit in the text counts when the field is blank. The review step shows it either way.
+      draft = { ...parseDetails({ ...input, description: reading.title, autoPayLimit: input.autoPayLimit || reading.autoPayLimit }), order: reading.order,
+        request: reading.title === description ? undefined : description };
     } catch (error) {
       if (error instanceof InputError) return { action: "errors", errors: error.errors };
       throw error;

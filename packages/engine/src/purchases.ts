@@ -1,7 +1,27 @@
 import { formatUnits, isAddress, maxUint256, parseUnits } from "viem";
 
+/** What the owner wants, read from their own words. `matches` says which vendors list it and what each one calls it. */
+export type Order = {
+  kind: "goods" | "report";
+  item: string;
+  quantity: number;
+  deliverBy?: number;
+  matches: { wallet: `0x${string}`; product: string; name: string }[];
+};
+
+/** The task name, written the same way however the owner phrased the request. */
+export function orderTitle({ kind, item, quantity, deliverBy }: Order) {
+  if (kind === "report") return `Buy price data for ${item}`;
+  const by = deliverBy ? ` by ${new Date(deliverBy).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}` : "";
+  return `Buy ${quantity} ${item}${by}`;
+}
+
 export type Task = {
+  /** The task name. For new tasks it comes from `orderTitle`. */
   description: string;
+  order?: Order;
+  /** The owner's own words, when they differ from the name. */
+  request?: string;
   budget: string;
   cap: string;
   count: number;

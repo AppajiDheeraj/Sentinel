@@ -43,8 +43,8 @@ Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle'
 
 ### Buying
 
-- **Plain-language tasks.** Ask for an item and a quantity, with an optional delivery deadline.
-- **Paid data.** `Buy price data for wireless mice` calls an API that answers HTTP 402 with a price. The agent pays through the mandate and asks again with proof of payment.
+- **Your own words.** Write `ten wireles mouses by friday`. An agent reads it, matches it to what vendors list right now, and shows you the corrected order before you create the task.
+- **Paid data.** Asking for price data on an item calls an API that answers HTTP 402 with a price. The agent pays through the mandate and asks again with proof of payment.
 - **Real negotiation.** Negotiator asks each eligible vendor for a quote, counters it, and compares the results over the A2A protocol.
 - **Trust before price.** Offers from Tier 2 vendors rank first. Price breaks ties, then delivery time.
 - **Automatic fallback.** If the contract refuses a vendor, Sentinel confirms the next best offer and starts a new run under the same approval rules.
@@ -70,7 +70,7 @@ Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle'
 ### Vendor trust
 
 - **On-chain tiers.** Tier 2 is trusted, Tier 1 is unproven, and Tier 0 never receives an order.
-- **Vendor registration.** Sellers apply at `/vendors/register` with their A2A Agent Card. Sentinel asks the agent for its catalog, or reads a linked JSON file. Applications wait in Redis and cannot receive orders until the registry's curator lists them on-chain.
+- **Vendor registration.** Sellers apply at `/vendors/register` with their A2A Agent Card. They sign a message to prove their payout wallet, and Sentinel reads their catalog from the agent or a linked JSON file. Once the registry's curator lists them on-chain, buyers can order anything they sell. See [what a seller agent must answer](docs/seller-agents.md).
 - **Delivery NFTs.** The paid vendor mints a receipt to the buyer.
 - **Reviews that count.** A good review moves a Tier 1 vendor to Tier 2. Enough bad reviews drop a vendor to Tier 0. The default threshold is one.
 
@@ -84,7 +84,7 @@ Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle'
 | **Clients** (blue) | The web dashboard and the Slack app. Both use the same task records. |
 | **Server** (green) | Next.js routes, the durable purchase workflow, Redis, and the agent wallets that sign payments. |
 | **Agent crew** (purple) | Five roles that plan, search, negotiate, check, and report. |
-| **Vendors** (teal) | Four demo sellers with their own agent cards, stock, and prices. |
+| **Vendors** (teal) | Any seller agent in the registry. Four demo sellers are included, each with its own agent card, stock, and prices. |
 | **Base Sepolia** (gray) | Three Sentinel contracts and USDC. This is where a payment is allowed or refused. |
 
 ### The crew
@@ -92,13 +92,13 @@ Sentinel is a ChainShift hackathon project. It runs on Base Sepolia with Circle'
 | | Agent | Job |
 | :---: | --- | --- |
 | <img src="apps/web/public/sentinel-cloud.png" width="36" alt=""> | **Sentinel** | Takes the request, routes it, and replies. |
-| <img src="apps/web/public/agents/planner.svg" width="36" alt=""> | **Planner** | Turns the request into an item, a quantity, and a deadline. |
+| <img src="apps/web/public/agents/planner.svg" width="36" alt=""> | **Planner** | Turns your words into an item, a quantity, and a deadline. |
 | <img src="apps/web/public/agents/scout.svg" width="36" alt=""> | **Scout** | Finds verified vendors that the task's tiers allow. |
 | <img src="apps/web/public/agents/negotiator.svg" width="36" alt=""> | **Negotiator** | Requests quotes, counters them, and accepts the best offer. |
 | <img src="apps/web/public/agents/guardian.svg" width="36" alt=""> | **Guardian** | Checks the receiving wallet and the spending limits. |
 | <img src="apps/web/public/agents/verifier.svg" width="36" alt=""> | **Verifier** | Reports what actually happened. |
 
-Catalog purchases use fixed rules, so the same offers always produce the same choice. Gemini handles conversation: it routes messages, drafts plans, and reviews quotes you paste in.
+Gemini reads your order once, before the task exists. Code checks the result against the live catalogs and you review it. From there purchases follow fixed rules, so the same offers always produce the same choice. Gemini also routes messages, drafts plans, and reviews quotes you paste in.
 
 ### The contracts
 

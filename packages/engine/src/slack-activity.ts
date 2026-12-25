@@ -15,12 +15,12 @@ export function slackActivity(activity: Activity, assetOrigin?: string) {
 
   const blocks: KnownBlock[] = [];
   function line(name: string, headline: string, body: string): SectionBlock {
-    const id = sellers.find(seller => seller.name === name)?.id ??
-      (["Planner", "Scout", "Negotiator", "Guardian", "Verifier"].includes(name) ? name.toLowerCase() : undefined);
+    const id = ["Planner", "Scout", "Negotiator", "Guardian", "Verifier"].includes(name) ? name.toLowerCase()
+      : sellers.find(seller => seller.name === name)?.id ?? "vendor";
     return {
       type: "section",
       text: { type: "plain_text", text: `${headline}\n${body}`.slice(0, 2900) },
-      ...(assetOrigin && id ? {
+      ...(assetOrigin ? {
         accessory: { type: "image", image_url: new URL(`/agents/${id}.png`, assetOrigin).href, alt_text: `${name} mascot` },
       } : {}),
     };

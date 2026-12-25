@@ -31,8 +31,7 @@ const manualItem = z.object({
   name: text("Enter a product name.", 120),
   price,
   stock: whole(1, 1_000_000, "Enter a whole number from 1 to 1,000,000."),
-  // Offers outside this window are rejected during negotiation.
-  deliveryHours: whole(1, 168, "Enter 1 to 168 hours."),
+  deliveryHours: whole(1, 8_760, "Enter 1 to 8,760 hours."),
 });
 
 /** One product. Agents and linked catalogs may leave out what they only decide when quoting. Prices are USDC base units. */
@@ -58,7 +57,8 @@ const schema = z.object({
     .refine(value => isAddress(value) && value !== zeroAddress, "Enter a valid wallet address. Check it for a missing or mistyped character.")
     .refine(value => !sellers.some(seller => seller.wallet === value.toLowerCase()), "This wallet is already registered.")
     .transform(value => getAddress(value)),
-  ownsWallet: accepted("Confirm that you control this wallet."),
+  /** The wallet's signature over `proofMessage`. Left out when the Agent Card already carries the proof. */
+  signature: z.string().regex(/^0x[0-9a-fA-F]{2,4096}$/, "Sign with your payout wallet again.").optional(),
   deliversReceipts: accepted("Agree to send delivery receipts to register."),
 });
 

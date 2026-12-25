@@ -7,7 +7,7 @@ import { mandateAbi, receiptAbi } from "@sentinel/engine/sentinel-abi";
 import { refusals, simulatePayment } from "@sentinel/engine/mandate";
 import { sellers } from "@sentinel/engine/sellers";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
-import { paymentReason } from "./data-api";
+import { paymentReason, paymentSubject } from "./data-api";
 import type { Store } from "./trust";
 import { paymentAgentKey } from "./agent-wallet";
 import { createReceipt, updateDelivery } from "./trust";
@@ -41,7 +41,7 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     if (terms.owner !== task.buyer || terms.agent !== agent) return unavailable("Mandate owner or agent changed.");
     const [ok, reason] = await client.readContract({ address, abi: mandateAbi, functionName: "checkPayment", args });
     if (!ok || reason) return { title: "Payment refused", status: "rejected" as const, summary: refusals[reason] || "Contract refused payment." };
-    const proof = keccak256(toHex(paymentReason(taskId, id, task.description, vendor.wallet, quote.amount)));
+    const proof = keccak256(toHex(paymentReason(taskId, id, paymentSubject(task), vendor.wallet, quote.amount)));
     const { request } = await client.simulateContract({ address, abi: mandateAbi, functionName: "pay", account: agent, args: [...args, proof] });
     const bad = process.env.SENTINEL_BAD_VENDOR ?? sellers.at(-1)!.name;
     const key = "sentinel:payment:" + taskId + ":" + id;
@@ -80,6 +80,8 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
 
     let mintHash: Hex | undefined;
     let delivery: "pending" | "minted" | "failed" = "pending";
+    // An outside vendor holds its own key and mints from its own agent when it sees the payment.
+    if (vendor.agentCard) return { title: "Payment confirmed", status: "paid" as const, hash, summary: `${confirmed}\n\n${vendor.name} issues the delivery NFT.` };
     try {
       const seller = signer(JSON.parse(process.env.SENTINEL_VENDOR_KEYS ?? "{}")[vendor.name]);
       if (seller.account.address !== vendor.wallet) throw new Error("Vendor signer mismatch.");

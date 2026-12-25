@@ -2,12 +2,12 @@
 
 import { ArrowRightLeft, Check, ChevronDown, CircleSlash, Clock, Loader, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { deliveryText, products, sellers, type Exchange } from "@sentinel/engine/sellers";
+import { deliveryText, productName, sellerName, type Exchange } from "@sentinel/engine/sellers";
 import type { AgentNote, TaskProgress } from "@sentinel/engine/slack";
 import { AgentAvatar, FaceStack } from "./Avatar";
 import { formatUsdc, shortWallet, type Receipt, type ReceiptAction, type TaskDetail, type VendorRecord } from "./api";
 import { ReceiptCard } from "./ReceiptCard";
-import { agentId, CREW, participant, type MascotId } from "./crew";
+import { agentId, CREW, participant } from "./crew";
 import { Inline } from "./inline";
 
 type Entry = TaskDetail["log"][number];
@@ -131,7 +131,7 @@ function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: 
   const { task } = detail;
   const offer = run.offer;
   const vendor = task.vendors.find((v) => v.wallet.toLowerCase() === quote.payee.toLowerCase());
-  const seller = sellers.find(seller => seller.id === offer?.sellerId);
+  const seller = offer && sellerName(offer);
   const pending = run.status === "approval";
   const base = PILL[run.status ?? "unavailable"] ?? PILL.unavailable;
   // Refusals name their cause, such as "Blocked by vendor tier" or "Payment refused".
@@ -144,10 +144,10 @@ function PaymentCard({ run, detail, runId, deciding, onDecide, orders }: { run: 
         <div className="stacked" data-active={pending || undefined}>
           <div className="card approval" data-tone={pill.tone}>
             <div className="approval-head">
-              <div className="approval-title">{pending ? `Approve ${formatUsdc(quote.amount)}?` : `${formatUsdc(quote.amount)} to ${seller?.name ?? vendor?.name ?? "an unlisted wallet"}`}</div>
+              <div className="approval-title">{pending ? `Approve ${formatUsdc(quote.amount)}?` : `${formatUsdc(quote.amount)} to ${seller ?? vendor?.name ?? "an unlisted wallet"}`}</div>
               <span className={`status-pill ${pill.tone}`}>{pill.icon} {pill.label}</span>
             </div>
-            {offer && <div className="approval-sub">{offer.quantity} × {products[offer.product]} · Delivery {offer.deliveryHours ? "in " : ""}{deliveryText(offer)}</div>}
+            {offer && <div className="approval-sub">{offer.quantity} × {productName(offer)} · Delivery {offer.deliveryHours ? "in " : ""}{deliveryText(offer)}</div>}
             {offer && !vendor && run.notes?.find(note => note.agent === "Guardian") &&
               <div className="approval-sub">{run.notes.find(note => note.agent === "Guardian")?.text}</div>}
             <div className="approval-sub"><Inline text={summary} /></div>
@@ -214,7 +214,7 @@ function Negotiation({ exchanges }: { exchanges: Exchange[] }) {
     const seller = turn.from === "Negotiator" ? turn.to : turn.from;
     lanes.set(seller, [...(lanes.get(seller) ?? []), turn]);
   }
-  const faces = ["negotiator", ...[...lanes.keys()].map(participant)].filter((id): id is MascotId => !!id);
+  const faces = ["negotiator", ...[...lanes.keys()].slice(0, 5).map(participant)];
   return (
     <details className="activity-item">
       <summary>

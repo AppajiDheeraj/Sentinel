@@ -3,16 +3,20 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { proofMessage } from "@sentinel/engine/sellers";
 import { usdc, usdcDecimal } from "@sentinel/engine/purchases";
 import { TIERS } from "@sentinel/engine/trust";
 import { AgentAvatar } from "../dashboard/Avatar";
+import { connect, walletError } from "../dashboard/chain";
 import type { AgentReading } from "../server/vendor-catalog";
+import { WalletPicker } from "../WalletPicker";
+import type { WalletOption } from "../wallets";
 import { checkVendor, descriptionLimit, manualLimit, type CatalogItem, type VendorInput } from "../vendor-registration";
 
 type Row = { id: number; name: string; price: string; stock: string; deliveryHours: string };
 type Source = "agent" | "link" | "manual";
 type TextKey = "name" | "description" | "website" | "contactName" | "contactEmail" | "agentCard" | "wallet" | "link";
-type Values = Record<TextKey, string> & { source: Source; rows: Row[]; ownsWallet: boolean; deliversReceipts: boolean };
+type Values = Record<TextKey, string> & { source: Source; rows: Row[]; signed?: { message: string; signature: string }; deliversReceipts: boolean };
 type Errors = Record<string, string>;
 /** What Sentinel read from an address. It only counts while the field still holds that address. */
 type Found<T> = { url: string; result: T };
@@ -20,7 +24,7 @@ type Found<T> = { url: string; result: T };
 const row = (id: number): Row => ({ id, name: "", price: "", stock: "", deliveryHours: "" });
 const blank: Values = {
   name: "", description: "", website: "", contactName: "", contactEmail: "", agentCard: "", wallet: "", link: "",
-  source: "agent", rows: [row(0)], ownsWallet: false, deliversReceipts: false,
+  source: "agent", rows: [row(0)], deliversReceipts: false,
 };
 const format = `{
   "products": [
@@ -30,8 +34,10 @@ const format = `{
 }`;
 const identifier = { autoCapitalize: "none", autoCorrect: "off", spellCheck: false } as const;
 
-const toInput = ({ link, source, rows, ...values }: Values) => ({
-  ...values, catalog: source === "agent" ? { source } : source === "link" ? { source, url: link } : { source, items: rows.map(({ id: _, ...item }) => item) },
+/** A signature covers one name and one wallet. It stops counting when either changes. */
+const signatureFor = ({ signed, name, wallet }: Values) => signed?.message === proofMessage(name.trim(), wallet.trim()) ? signed.signature : undefined;
+const toInput = ({ link, source, rows, signed, ...values }: Values) => ({
+  ...values, signature: signatureFor({ link, source, rows, signed, ...values }), catalog: source === "agent" ? { source } : source === "link" ? { source, url: link } : { source, items: rows.map(({ id: _, ...item }) => item) },
 }) as VendorInput;
 const count = (total: number) => `${total} ${total === 1 ? "product" : "products"}`;
 
@@ -44,6 +50,8 @@ export function VendorRegistration() {
   const [checking, setChecking] = useState<"agent" | "link">();
   const [agentFound, setAgentFound] = useState<Found<AgentReading>>();
   const [linkFound, setLinkFound] = useState<Found<CatalogItem[]>>();
+  const [choosing, setChoosing] = useState(false);
+  const [signing, setSigning] = useState("");
   const nextRow = useRef(1);
   const addRow = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -93,6 +101,30 @@ export function VendorRegistration() {
     } finally {
       setChecking(undefined);
     }
+  };
+
+  /** Tie the vendor name to the payout wallet. Buying agents check this signature before they pay. */
+  const sign = async (option: WalletOption) => {
+    setChoosing(false);
+    setErrors(({ wallet: _, ...rest }) => rest);
+    setSigning("Check your wallet.");
+    try {
+      const { account, wallet } = await connect(option.provider, () => {});
+      const message = proofMessage(values.name.trim(), account);
+      setSigning("Sign the message in your wallet.");
+      const signature = await wallet.signMessage({ account, message });
+      setValues(current => ({ ...current, wallet: account, signed: { message, signature } }));
+    } catch (error) {
+      setErrors(current => ({ ...current, wallet: walletError(error) }));
+    } finally {
+      setSigning("");
+    }
+  };
+  const startSigning = () => {
+    if (signing) return;
+    const problem = checkVendor(toInput(values)).errors?.name;
+    if (problem) showErrors({ ...errors, name: problem });
+    else setChoosing(true);
   };
 
   const submit = async (event: FormEvent) => {
@@ -182,7 +214,7 @@ export function VendorRegistration() {
   const items: PreviewItem[] = values.source === "agent" ? agent?.items ?? [] : values.source === "link" ? linked ?? []
     : values.rows.filter(entry => entry.name.trim()).map(entry => ({ name: entry.name.trim(), price: entry.price, stock: entry.stock, deliveryHours: entry.deliveryHours }));
 
-  const agree = (key: "ownsWallet" | "deliversReceipts", label: string) => (
+  const agree = (key: "deliversReceipts", label: string) => (
     <div className="reg-agree">
       <label><input type="checkbox" name={key} required checked={values[key]} onChange={event => edit(key, current => ({ ...current, [key]: event.target.checked }))} {...described(key)} />{label}</label>
       <Problem path={key} error={errors[key]} />
@@ -267,14 +299,20 @@ export function VendorRegistration() {
             <p>Return this JSON from your link, or from your agent when it receives the A2A data message <code>{`{"kind":"catalog"}`}</code>. Prices are in USDC. Only <code>name</code> or <code>product</code> is required.</p>
             <pre tabIndex={0} aria-label="Example catalog">{format}</pre>
           </details>
-          <p className="reg-hint">Give opening prices. Your agent does the haggling, so keep your lowest price to yourself. Buyers can order wireless mice, USB-C hubs and mechanical keyboards today. Anything else is saved for when buying opens up.</p>
+          <p className="reg-hint">Give opening prices. Your agent does the haggling, so keep your lowest price to yourself. Buying agents read this list again as they shop, so keep it current.</p>
+          <p className="reg-hint">Your agent also has to answer quotes, counters and orders. <a href="https://github.com/AppajiDheeraj/Sentinel/blob/main/docs/seller-agents.md" target="_blank" rel="noreferrer">See the messages it will receive</a>.</p>
         </fieldset>
 
         <fieldset disabled={saving}>
           <legend>Getting paid</legend>
           {text("wallet", "Payout wallet", { autoComplete: "off", placeholder: "0x…", maxLength: 42, className: "is-code", ...identifier },
-            "Payments arrive here as USDC on Base Sepolia, a test network. Agents refuse to pay any other wallet.")}
-          {agree("ownsWallet", "I control this wallet and can sign a message to prove it.")}
+            "Payments arrive here as USDC on Base Sepolia, a test network. Agents refuse to pay any other wallet.",
+            <button type="button" className="reg-button" aria-disabled={signing ? true : undefined} onClick={startSigning}>{signing && <i className="reg-spinner" aria-hidden="true" />}{signing ? "Signing…" : signatureFor(values) ? "Sign again" : "Connect and sign"}</button>)}
+          {choosing && <WalletPicker onCancel={() => setChoosing(false)} onSelect={sign} />}
+          <p className="reg-found" role="status">{signing || (signatureFor(values) ? "Signed. This wallet is yours."
+            : String(agent?.agent.proof?.wallet).toLowerCase() === values.wallet.trim().toLowerCase() ? "Your Agent Card already carries a signed proof for this wallet." : "")}</p>
+          {/* Changing the name or wallet voids the signature, so say it before the vendor submits. */}
+          {values.signed && !signatureFor(values) && !signing && <p className="reg-hint">Your name or wallet changed after you signed. Sign again.</p>}
           {agree("deliversReceipts", "My agent will mint a delivery receipt to the buyer after each paid order.")}
         </fieldset>
 
@@ -360,8 +398,7 @@ const Next = () => (
   <section className="reg-next">
     <h2>After you register</h2>
     <ol>
-      <li>We ask you to sign a message with your payout wallet.</li>
-      <li>The registry’s curator lists you on-chain at Tier 1. Buyers can cap what they spend with Tier 1 vendors.</li>
+      <li>The registry’s curator lists you on-chain at Tier 1. Agents can order from you right away. Buyers can cap what they spend with Tier 1 vendors.</li>
       <li>A good review after a paid delivery moves you to Tier 2, which agents choose first.</li>
     </ol>
   </section>
