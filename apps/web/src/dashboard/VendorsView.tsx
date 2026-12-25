@@ -15,7 +15,14 @@ export function VendorsView({ vendors, profileId, onBack }: {
   const [profile, setProfile] = useState<VendorRecord>();
   const [error, setError] = useState("");
   const [catalogs, setCatalogs] = useState<Catalogs>();
-  useEffect(() => { api.catalogs().then(({ catalogs }) => setCatalogs(catalogs)).catch(() => setCatalogs({})); }, []);
+  // Stock moves as people buy, so keep reading it while this view is open.
+  useEffect(() => {
+    let active = true;
+    const read = () => api.catalogs().then(({ catalogs }) => { if (active) setCatalogs(catalogs); }).catch(() => { if (active) setCatalogs(current => current ?? {}); });
+    void read();
+    const poll = setInterval(read, 20_000);
+    return () => { active = false; clearInterval(poll); };
+  }, []);
   const backButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!profileId) return;
@@ -65,7 +72,7 @@ function VendorCard({ vendor, items, full }: { vendor: VendorRecord; items?: Cat
     <p className="tile-text">{vendor.positives} positive / {vendor.negatives} negative</p>
     {!items ? <p className="tile-text">Reading its catalog…</p> : !items.length ? <p className="tile-text">No products listed right now.</p>
       : <ul className="vendor-items" aria-label={`What ${vendor.name} sells`}>
-        {items.slice(0, full ? undefined : listed).map((item, index) => <li key={index}><span>{item.name}</span><span className="amt">{item.price ? formatUsdc(item.price) : "On request"}</span></li>)}
+        {items.slice(0, full ? undefined : listed).map((item, index) => <li key={index}><span>{item.name}{item.stock !== undefined && <small>{item.stock ? `${item.stock} in stock` : "Sold out"}</small>}</span><span className="amt">{item.price ? formatUsdc(item.price) : "On request"}</span></li>)}
         {!full && items.length > listed && <li>and {items.length - listed} more</li>}
       </ul>}
     <div className="vendor-actions">

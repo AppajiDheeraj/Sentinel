@@ -80,7 +80,7 @@ async function answerVendors(bot: Bot, threadId: string) {
  * as a new run with its own approval. Without a backup, say so.
  */
 export async function startFallback(run: { task: ThreadState["task"] & object; threadId: string; owner?: string; request: string },
-  refused: Offer, outcome: { status?: string; summary: string }, next?: Offer, backups: Offer[] = [], conversation?: Exchange[]) {
+  refused: Offer, outcome: { title?: string; status?: string; summary: string }, next?: Offer, backups: Offer[] = [], conversation?: Exchange[]) {
   const { sentinelSlack: bot } = await import("./slack");
   if (!bot) return;
   await bot.initialize();
@@ -88,10 +88,12 @@ export async function startFallback(run: { task: ThreadState["task"] & object; t
   const refusedName = sellerName(refused);
   const reason = outcome.summary;
   // A contract revert and Sentinel's own registry check (which mirrors the contract's tier rule) read differently.
-  const refuser = outcome.status === "rejected" ? "The mandate contract" : "Sentinel's vendor check";
+  const soldOut = outcome.title === "Order not confirmed";
+  const refuser = soldOut ? "A last check" : outcome.status === "rejected" ? "The mandate contract" : "Sentinel's vendor check";
   await recordFallback(bot.getState(), threadId, refused.sellerId, reason, next?.sellerId);
   const nextName = next && sellerName(next);
-  const headline = next ? `${refusedName} was refused. Next best: ${nextName} at ${usdc(next.amount)}.` : `${refusedName} was refused, and no backup offer is left.`;
+  const dropped = soldOut ? "could not fill the order" : "was refused";
+  const headline = next ? `${refusedName} ${dropped}. Next best: ${nextName} at ${usdc(next.amount)}.` : `${refusedName} ${dropped}, and no backup offer is left.`;
   if (!webThread(threadId)) {
     await bot.thread(threadId).post(Card({
       title: next ? `Switching to ${nextName}` : `${refusedName} refused`,
@@ -114,7 +116,7 @@ export async function startFallback(run: { task: ThreadState["task"] & object; t
   if (!next) return;
 
   const thread = bot.thread(threadId);
-  const summary = `Checking ${nextName}'s offer after ${refusedName} was refused.`;
+  const summary = `Checking ${nextName}'s offer after ${refusedName} ${dropped}.`;
   const pending = webThread(threadId) ? undefined : await thread.post(reviewCard("Review in progress", summary, next, undefined, next));
   const messageId = pending ? `${threadId}:${pending.id}` : randomUUID();
   await bot.getState().set(progressKey(messageId), { title: "Review in progress", detail: summary, status: "working", summary, quote: next, updatedAt: Date.now() }, 30 * 24 * 60 * 60 * 1000);

@@ -7,7 +7,7 @@ export async function GET(request: Request) {
     await requireOwner();
     const query = new URL(request.url).searchParams;
     if (query.has("catalog")) {
-      return { catalogs: Object.fromEntries((await vendorCatalogs()).map(({ vendor, items }) => [vendor.id, items.map(({ name, price }) => ({ name, price }))])) };
+      return { catalogs: Object.fromEntries((await vendorCatalogs()).map(({ vendor, items }) => [vendor.id, items.map(({ name, price, stock }) => ({ name, price, stock }))])) };
     }
     const id = query.get("id");
     if (id) {

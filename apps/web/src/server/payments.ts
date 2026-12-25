@@ -5,14 +5,16 @@ import { chainClient, contractAddress } from "@sentinel/engine/config";
 import { activeSellers } from "@sentinel/engine/registry";
 import { mandateAbi, receiptAbi } from "@sentinel/engine/sentinel-abi";
 import { refusals, simulatePayment } from "@sentinel/engine/mandate";
-import { sellers } from "@sentinel/engine/sellers";
+import { sellerName, sellers, type Offer } from "@sentinel/engine/sellers";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import { paymentReason, paymentSubject } from "./data-api";
 import type { Store } from "./trust";
 import { paymentAgentKey } from "./agent-wallet";
 import { createReceipt, updateDelivery } from "./trust";
+import { returnStock, takeStock } from "./stock";
 
 export const explorer = "https://sepolia.basescan.org/tx/";
+export const notConfirmed = (offer: Offer) => ({ title: "Order not confirmed", status: "unavailable" as const, summary: `${sellerName(offer)} can no longer fill this order. Nothing was paid.` });
 const unavailable = (summary: string) => ({ title: "Payment unavailable", status: "unavailable" as const, summary });
 
 function signer(key: string) {
@@ -21,7 +23,7 @@ function signer(key: string) {
   return createWalletClient({ account, chain: baseSepolia, transport: http(process.env.SENTINEL_RPC_URL, { retryCount: 0 }) });
 }
 
-export async function payOnce(store: Store, task: Task, taskId: string, id: string, quote: PaymentQuote, deadline: number) {
+export async function payOnce(store: Store, task: Task, taskId: string, id: string, quote: PaymentQuote, deadline: number, goods?: Offer) {
   if (!task.buyer || !task.mandateId || !id) return unavailable("Create a wallet-backed task first.");
   let hash: Hex | undefined;
   let attempted = false;
@@ -58,6 +60,8 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     if (!signerLock) return unavailable("The agent is sending another payment. Request a new approval.");
     try {
       if (Date.now() >= deadline) return unavailable("Approval expired before payment.");
+      // Our demo sellers' stock comes off the shelf before the money moves, so two buyers cannot pay for the same unit.
+      if (goods && !vendor.agentCard && !await takeStock(store, goods, id)) return notConfirmed(goods);
       attempted = true;
       hash = await wallet.writeContract({ ...request, account: wallet.account });
     } finally {
@@ -65,6 +69,7 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     }
     await store.set(key, hash, 31 * 86400000);
     const tx = await client.waitForTransactionReceipt({ hash, timeout: 90000 });
+    if (tx.status !== "success" && goods && !vendor.agentCard) await returnStock(store, goods, id).catch(console.error);
     if (tx.status !== "success") return unavailable("Payment reverted. " + explorer + hash);
     const paid = parseEventLogs({ abi: mandateAbi, eventName: "Paid", logs: tx.logs }).find(log =>
       log.address.toLowerCase() === address.toLowerCase() && log.args.id === mandate && log.args.vendor === vendor.wallet &&

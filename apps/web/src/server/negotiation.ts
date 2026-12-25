@@ -105,15 +105,26 @@ async function haggle(task: Task, vendor: Vendor, wanted: Wanted, order: Order, 
   }
 }
 
-/** Confirm a ranked backup offer with its seller before asking the owner to approve it. */
-export async function acceptOffer(origin: string, offer: Offer) {
+export const nowBest = "The first choice was refused. These terms are now our best eligible option.";
+export const aboutToPay = "The owner approved this order. Please confirm you can still fill it before we pay.";
+
+/** Ask a seller to confirm an offer again, because time has passed since it was made. */
+export async function acceptOffer(origin: string, offer: Offer, reason: string) {
   if (offer.expiresAt <= Date.now()) return false;
   const vendor = (await activeSellers(true)).find(entry => entry.id === offer.sellerId && entry.wallet.toLowerCase() === offer.payee);
   if (!vendor) return false;
   const { client, tenant } = await openVendor(vendor, origin);
-  const { data } = await ask(client, { kind: "accept", offer: wire(offer), reason: "The first choice was refused. These terms are now our best eligible option." }, tenant);
+  const { data } = await ask(client, { kind: "accept", offer: wire(offer), reason }, tenant);
   const reply = responseSchema.parse(data);
   return reply.kind === "accepted" && sameTerms(offer, reply.offer);
+}
+
+/** Tell an outside vendor which order was just paid, so it can ship and update its stock. It should check the transaction itself. */
+export async function tellPaid(origin: string, offer: Offer, transaction: string) {
+  const vendor = (await activeSellers(true)).find(entry => entry.id === offer.sellerId && entry.wallet.toLowerCase() === offer.payee);
+  if (!vendor?.agentCard) return;
+  const { client, tenant } = await openVendor(vendor, origin);
+  await ask(client, { kind: "paid", offer: wire(offer), transaction, reason: "This order is paid. Check the transaction, then ship it." } satisfies SellerRequest & { reason: string }, tenant);
 }
 
 function matches(offer: WireOffer | undefined, wanted: Wanted): offer is WireOffer {

@@ -3,8 +3,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ClientFactory } from "@a2a-js/sdk/client";
 import { existsSync } from "node:fs";
-import { agentCard, agentIds, cardPath, iconPath, message, messageData, respondToA2A } from "../src/server/a2a.ts";
+import { registerHooks } from "node:module";
 import { sellers } from "@sentinel/engine/sellers";
+
+// The app's imports leave out file extensions, which Next resolves and Node does not.
+registerHooks({ resolve: (specifier, context, next) => {
+  try { return next(specifier, context); } catch (error) {
+    if (specifier.startsWith(".")) return next(`${specifier}.ts`, context);
+    throw error;
+  }
+} });
+const { agentCard, agentIds, cardPath, iconPath, message, messageData, respondToA2A } = await import("../src/server/a2a.ts");
 
 test("all ten Agent Cards advertise a callable A2A 1.0 JSON-RPC interface", async () => {
   assert.equal(new Set(agentIds).size, 10);

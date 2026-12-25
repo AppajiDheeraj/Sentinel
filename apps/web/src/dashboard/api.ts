@@ -5,7 +5,7 @@ import type { TaskDetail, TaskSummary } from "../server/tasks";
 import type { Receipt, Review, VendorRecord } from "../server/trust";
 
 export type ReceiptAction = "mint" | Review;
-export type Catalogs = Record<string, { name: string; price?: string }[]>;
+export type Catalogs = Record<string, { name: string; price?: string; stock?: number }[]>;
 export type { OrderDraft, Receipt, Review, TaskDetail, TaskInput, TaskSummary, VendorRecord };
 
 export class ApiError extends Error {

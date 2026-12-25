@@ -3,6 +3,7 @@ import { readOrderText, type OrderReading } from "@sentinel/engine/agents";
 import { dollars, orderTitle, type Order } from "@sentinel/engine/purchases";
 import { z } from "zod";
 import { maxQuantity } from "./a2a";
+import type { CatalogItem } from "../vendor-registration";
 import { accountStore } from "./accounts";
 import { DashboardError } from "./dashboard";
 import { InputError } from "./task-input";
@@ -44,16 +45,23 @@ export function buildOrder(reading: OrderReading, text: string, catalogs: Vendor
   const examples = names.slice(0, 6).join(", ") + (names.length > 6 ? " and more" : "");
   if (reading.problem === "not-an-order") throw refuse(`Say what to buy and how many. Vendors sell ${examples}.`);
   if (reading.problem === "several-items") throw refuse("Order one kind of item per task, so each has its own budget.");
+  const report = reading.kind === "report";
   const wanted = new Set(reading.products.map(number => names[number]?.toLowerCase()).filter(name => name !== undefined));
+  // A vendor that does not share its stock says at quote time whether it can fill the order.
+  const enough = (item: CatalogItem) => item.stock === undefined || item.stock >= reading.quantity;
   const matches = catalogs.flatMap(({ vendor, items }) => {
     // One listing per vendor. When several fit, ask about the one that opens lowest.
-    const [best] = items.filter(item => wanted.has(item.name.toLowerCase())).sort((a, b) => Number(a.price ?? Infinity) - Number(b.price ?? Infinity) || 0);
+    const [best] = items.filter(item => wanted.has(item.name.toLowerCase()) && (report || enough(item))).sort((a, b) => Number(a.price ?? Infinity) - Number(b.price ?? Infinity) || 0);
     return best ? [{ wallet: vendor.wallet.toLowerCase() as `0x${string}`, product: best.sku ?? best.name, name: best.name }] : [];
   });
-  if (reading.problem === "not-sold" || !matches.length) throw refuse(`No vendor sells that yet. You can buy ${examples}.`);
-  const report = reading.kind === "report";
+  const listings = catalogs.flatMap(({ items }) => items.filter(item => wanted.has(item.name.toLowerCase())));
+  if (reading.problem === "not-sold" || !listings.length) throw refuse(`No vendor sells that yet. You can buy ${examples}.`);
   if (!report && (reading.problem === "no-quantity" || reading.quantity < 1)) throw refuse("Say how many to buy.");
   if (!report && (!Number.isInteger(reading.quantity) || reading.quantity > maxQuantity)) throw refuse(`Order a whole number, up to ${maxQuantity.toLocaleString("en-US")}.`);
+  if (!matches.length) {
+    const most = Math.max(...listings.map(item => item.stock ?? 0));
+    throw refuse(most ? `The most any vendor has in stock is ${most}. Order ${most} or fewer.` : "That is sold out right now. Try again later.");
+  }
   let deliverBy: number | undefined;
   if (!report && (reading.deliverBy || reading.deadline || reading.problem === "unclear-date")) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(reading.deliverBy) ? Date.parse(reading.deliverBy) : NaN;

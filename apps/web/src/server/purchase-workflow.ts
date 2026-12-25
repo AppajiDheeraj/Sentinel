@@ -3,7 +3,7 @@ import { assessRisk, planPurchase, reviewQuote, scoutVendors, verifyOutcome } fr
 import { escalate, judge, probe as probePayment } from "@sentinel/engine/guardian";
 import { leftToSpend, simulatePayment } from "@sentinel/engine/mandate";
 import { threadRefusal, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
-import { productName, sellerIdOf, sellerName, type Exchange, type Offer } from "@sentinel/engine/sellers";
+import { hostedSeller, productName, sellerIdOf, sellerName, type Exchange, type Offer } from "@sentinel/engine/sellers";
 import { usdc } from "@sentinel/engine/purchases";
 import type { AgentNote, RunStatus } from "@sentinel/engine/slack";
 
@@ -83,8 +83,15 @@ async function executeApproved(threadId: string, approvedTask: Task, quote: Paym
     .catch(() => "Could not verify the vendor registry or task state.");
   if (trustRefusal) return { title: "Blocked by vendor tier", status: "outside", summary: trustRefusal };
   if (process.env.SENTINEL_LIVE_PAYMENTS === "true") {
-    const { payOnce } = await import("./payments");
-    return withStore(store => payOnce(store, task, threadId, messageId, quote, deadline))
+    const { notConfirmed, payOnce } = await import("./payments");
+    const goods = task.order?.kind === "goods" ? offer : undefined;
+    // An approval can wait half an hour, so an outside vendor confirms again that it still has the goods.
+    if (goods && !automatic && !hostedSeller(goods.sellerId)) {
+      const { aboutToPay, acceptOffer } = await import("./negotiation");
+      const { appOrigin } = await import("./vendors");
+      if (!await acceptOffer(appOrigin(), goods, aboutToPay).catch(() => false)) return notConfirmed(goods);
+    }
+    return withStore(store => payOnce(store, task, threadId, messageId, quote, deadline, goods))
       .catch(() => ({ title: "Payment unavailable", status: "unavailable" as const, summary: "Check payment state before retrying." }));
   }
   const contract = await simulatePayment(quote, task.mandateId);
@@ -175,6 +182,19 @@ async function deliverData(task: Task, threadId: string, messageId: string, offe
 }
 deliverData.maxRetries = 0;
 
+/** The money has moved, so tell the vendor which order it was for and show its new stock. */
+async function finishOrder(offer: Offer, hash: string) {
+  "use step";
+  const { tellPaid } = await import("./negotiation");
+  const { appOrigin, forgetCatalog } = await import("./vendors");
+  await tellPaid(appOrigin(), offer, hash);
+  await forgetCatalog(offer.payee);
+}
+/** The payment event on-chain says the same thing, so a vendor that cannot be reached does not change the outcome. */
+const settle = async (task: Task, offer: Offer | undefined, outcome: Outcome) => {
+  if (offer && outcome.hash && outcome.status === "paid" && task.order?.kind === "goods") await finishOrder(offer, outcome.hash).catch(() => undefined);
+};
+
 async function keepShortlist(threadId: string, candidates: import("./shortlist").Candidate[]) {
   "use step";
   const { withStore } = await import("@sentinel/engine/slack");
@@ -182,17 +202,17 @@ async function keepShortlist(threadId: string, candidates: import("./shortlist")
   await withStore(store => saveShortlist(store, threadId, candidates)).catch(error => console.error("Could not save vendor ranking", threadId, error));
 }
 
-/** A refusal is the contract (or a tier change) saying no to this vendor, not the owner saying no. */
-const refusedByChecks = (outcome: Outcome) => outcome.status === "rejected" || outcome.title === "Blocked by vendor tier";
+/** A refusal is the contract, a tier change or an empty shelf saying no to this vendor, not the owner saying no. */
+const refusedByChecks = (outcome: Outcome) => outcome.status === "rejected" || outcome.title === "Blocked by vendor tier" || outcome.title === "Order not confirmed";
 
 async function fallBack(run: Run, refused: Offer, outcome: Outcome, backups: Offer[], conversation?: Exchange[]) {
   "use step";
-  const { acceptOffer } = await import("./negotiation");
+  const { acceptOffer, nowBest } = await import("./negotiation");
   const { startFallback } = await import("./requests");
   const { appOrigin } = await import("./vendors");
   const origin = appOrigin();
   for (const [index, next] of backups.entries()) {
-    if (next.expiresAt <= Date.now() + 60_000 || !await acceptOffer(origin, next).catch(() => false)) continue;
+    if (next.expiresAt <= Date.now() + 60_000 || !await acceptOffer(origin, next, nowBest).catch(() => false)) continue;
     await startFallback(run, refused, outcome, next, backups.slice(index + 1), conversation);
     return;
   }
@@ -354,6 +374,7 @@ export async function purchaseWorkflow(run: Run) {
       summary: task.buyer ? result.summary : `Automatic simulation within your configured limit. ${result.summary}\n\nUSDC moved: 0.\n\nOrder confirmation: pending payment. Delivery: pending order confirmation.`,
       notes: [...reviewNotes, { agent: "Verifier", text: result.summary }],
     }, quote);
+    await settle(task, offer, result);
     if (data && result.status === "paid") await deliverData(task, threadId, messageId, offer!, result.hash);
     if (offer && refusedByChecks(result)) await fallBack(run, offer, result, backups, conversation ?? run.fallback?.conversation);
     return;
@@ -403,6 +424,7 @@ export async function purchaseWorkflow(run: Run) {
     report(threadId, messageId, receipt, quote),
     dm && editApproval(dm, threadId, receipt, quote),
   ]);
+  await settle(task, offer, result);
   if (data && offer && result.status === "paid") await deliverData(task, threadId, messageId, offer, result.hash);
   if (offer && refusedByChecks(result)) await fallBack(run, offer, result, backups, conversation ?? run.fallback?.conversation);
 }

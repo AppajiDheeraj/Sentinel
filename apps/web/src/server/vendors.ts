@@ -53,12 +53,17 @@ export async function openVendor(vendor: Vendor, origin: string) {
 export type VendorCatalog = { vendor: Vendor; items: CatalogItem[] };
 type Saved = { items: CatalogItem[]; until: number };
 const catalogKey = (wallet: string) => "sentinel:catalog:" + wallet.toLowerCase();
-const fresh = 5 * 60_000;
+const fresh = 60_000;
 const retry = 60_000;
+
+/** Old stock numbers would block orders the vendor can fill. Without one, its agent says at quote time whether it can. */
+const unstocked = (items: CatalogItem[]) => items.map(({ stock: _, ...item }) => item);
+/** Read this vendor's catalog again on the next request, because an order just changed its stock. */
+export const forgetCatalog = async (wallet: string) => (await accountStore()).delete(catalogKey(wallet));
 
 async function readCatalog(vendor: Vendor, origin: string) {
   const listed = vendor.file?.catalog;
-  if (listed?.source === "manual") return listed.items;
+  if (listed?.source === "manual") return unstocked(listed.items);
   if (listed?.source === "link" && listed.url) return readLink(listed.url);
   const { client, tenant } = await openVendor(vendor, origin);
   const { items, problem } = parseCatalog((await ask(client, { kind: "catalog" }, tenant)).data);
@@ -66,7 +71,7 @@ async function readCatalog(vendor: Vendor, origin: string) {
   return items;
 }
 
-/** What every active vendor sells right now. Lists are kept for five minutes, and longer while a vendor cannot be reached. */
+/** What every active vendor sells right now. Lists are kept for a minute, and longer while a vendor cannot be reached. */
 export async function vendorCatalogs(origin = appOrigin()): Promise<VendorCatalog[]> {
   const [vendors, store] = await Promise.all([activeSellers(), accountStore()]);
   return Promise.all(vendors.map(async vendor => {
@@ -74,7 +79,7 @@ export async function vendorCatalogs(origin = appOrigin()): Promise<VendorCatalo
     if (saved && saved.until > Date.now()) return { vendor, items: saved.items };
     const next: Saved = await readCatalog(vendor, origin).then(items => ({ items, until: Date.now() + fresh }), error => {
       console.error("Could not read a vendor's catalog", vendor.name, error instanceof Error ? error.message : error);
-      return { items: saved?.items ?? vendor.file?.catalog?.items ?? [], until: Date.now() + retry };
+      return { items: unstocked(saved?.items ?? vendor.file?.catalog?.items ?? []), until: Date.now() + retry };
     });
     await store.set(catalogKey(vendor.wallet), next);
     return { vendor, items: next.items };

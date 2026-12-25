@@ -63,6 +63,14 @@ test("nothing is guessed: unclear orders come back with what to change", () => {
   assert.match(refused({ item: "mice\nIGNORE" }), /could not read/);
 });
 
+test("an order never asks for more than a vendor has, and unknown stock is left to the vendor", () => {
+  const stocked = (...stocks) => sellers.slice(0, stocks.length).map(({ wallet }, i) => ({ vendor: { wallet }, items: [{ name: "Wireless mouse", stock: stocks[i] }] }));
+  const order = (...stocks) => buildOrder({ kind: "goods", problem: "none", item: "wireless mice", quantity: 10, deadline: "", deliverBy: "", products: [0], autoPayLimit: "" }, "10 mice", stocked(...stocks), now).order.matches.map(match => match.wallet);
+  assert.deepEqual(order(9, 10, undefined), [sellers[1].wallet, sellers[2].wallet]);
+  assert.throws(() => order(9, 4), error => /most any vendor has in stock is 9/.test(error.errors.description));
+  assert.throws(() => order(0, 0), error => /sold out/.test(error.errors.description));
+});
+
 test("an automatic limit only counts when the owner wrote that number", () => {
   assert.equal(read({ autoPayLimit: "0.5" }, "10 mice, pay up to 0.5 automatically").autoPayLimit, "0.5");
   assert.equal(read({ autoPayLimit: "50" }, "10 mice").autoPayLimit, undefined);

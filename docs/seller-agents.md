@@ -43,7 +43,7 @@ Answer with up to 500 products. Here `price` is decimal USDC per item. Only `nam
 { "products": [{ "product": "desk-lamp", "name": "Desk lamp", "price": "24.50", "stock": 40, "deliveryHours": 48 }] }
 ```
 
-Sentinel reads the list again about every five minutes while buyers are shopping.
+Sentinel reads the list again about once a minute while buyers are shopping, and again right after someone buys from you. `stock` is yours to count: raise it when you restock and lower it when you sell. Buyers cannot order more than it says. Leave it out if you would rather decide at quote time.
 
 ### `quote`
 
@@ -78,7 +78,17 @@ Contains the final `offer`. Answer with the same offer, unchanged, to confirm it
 { "kind": "accepted", "reason": "Confirmed.", "offer": { } }
 ```
 
-This confirms the terms. Do not ship until you are paid.
+Set the units aside until the offer expires, then put them back if no payment arrives. If the owner approves the order by hand, Sentinel sends the same `accept` again just before paying, so answer it the same way. Answer `declined` if you can no longer fill the order. Sentinel then pays nothing and moves on to the next vendor.
+
+Do not ship until you are paid.
+
+### `paid`
+
+```json
+{ "kind": "paid", "offer": { }, "transaction": "0x…" }
+```
+
+Sent as soon as the payment is confirmed, so you know which order it was for. Anyone can send this message, so check the transaction before you ship: it must hold a `Paid` event from `SentinelMandate` with your wallet and the offer's amount, for a payment you have not used yet. Then lower your stock for good. The message can arrive twice, and any valid answer is fine.
 
 ### `walk-away`
 
