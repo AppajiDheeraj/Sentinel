@@ -4,7 +4,7 @@ import { Role, type AgentCard, type Message } from "@a2a-js/sdk";
 import { UnsupportedOperationError } from "@a2a-js/sdk/errors";
 import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore, JsonRpcTransportHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { z } from "zod";
-import { products, sellers, type Offer, type Product, type SellerId } from "@sentinel/engine/sellers";
+import { products, sellers, type Offer, type Goods, type SellerId } from "@sentinel/engine/sellers";
 
 const json = "application/json";
 const millis = z.number().int().positive();
@@ -81,7 +81,7 @@ export function agentCard(id: string, origin: string): AgentCard | undefined {
 
 // Catalog prices are per item in six-decimal USDC base units.
 type Listing = { stock: number; hours: number; list: number; volume: number; floor: number };
-const catalogs: Record<SellerId, Partial<Record<Product, Listing>>> = {
+export const catalogs: Record<SellerId, Partial<Record<Goods, Listing>>> = {
   "vendor-1": {
     "wireless-mouse": { stock: 30, hours: 24, list: 84_000, volume: 76_000, floor: 73_500 },
     "usb-c-hub": { stock: 18, hours: 30, list: 195_000, volume: 175_000, floor: 170_000 },

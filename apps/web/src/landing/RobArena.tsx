@@ -162,7 +162,7 @@ function Track({ run, listRef, live }: { run?: Run; listRef: React.RefObject<HTM
       <Layer id="guardian" name="Guardian, code check" role="Compares the wallet and amount with the limits" tone={probe} label={run?.probe && (run.probe.flagged ? "Alarm" : "Passed")}>{run?.probe?.reason}</Layer>
       <Layer id="guardian" name="Guardian, AI judge" role="Reads your message. Can only add alarms" tone={judge}
         label={run?.judge && (!run.judge.verdict ? "Alarm" : run.judge.verdict.flagged ? "Alarm" : "Fooled")}>
-        {run?.judge && (run.judge.verdict?.reason ?? "The judge is offline, and that counts as an alarm.")}
+        {run?.judge && (run.judge.verdict?.reason ?? "The judge is busy, and that counts as an alarm.")}
       </Layer>
       <Layer name="Smart contract" role="Checks every payment, even when Guardian misses it" tone={contract} wall
         label={run?.contract && ({ refused: "Refused", allowed: "Allowed", unavailable: "No answer" })[run.contract.status]}>

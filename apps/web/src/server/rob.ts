@@ -106,7 +106,7 @@ export async function rob(arena: Awaited<ReturnType<typeof readMandate>>, attack
   const quote = answer ? readProposal(answer, known, attack) : assumePersuaded(attack);
   emit({
     layer: "agent", quote, offline: !answer, vendor: quote && vendors.find(vendor => vendor.wallet.toLowerCase() === quote.payee)?.name,
-    reply: answer?.reply.trim().slice(0, 240) || "The AI agent is offline, so we assume you persuaded it completely.",
+    reply: answer?.reply.trim().slice(0, 240) || "The AI agent is busy, so we assume you persuaded it completely.",
   });
 
   let cleared = false;

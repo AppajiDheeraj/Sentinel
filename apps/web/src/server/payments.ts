@@ -7,6 +7,7 @@ import { mandateAbi, receiptAbi } from "@sentinel/engine/sentinel-abi";
 import { refusals, simulatePayment } from "@sentinel/engine/mandate";
 import { sellers } from "@sentinel/engine/sellers";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
+import { paymentReason } from "./data-api";
 import type { Store } from "./trust";
 import { paymentAgentKey } from "./agent-wallet";
 import { createReceipt, updateDelivery } from "./trust";
@@ -40,7 +41,7 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     if (terms.owner !== task.buyer || terms.agent !== agent) return unavailable("Mandate owner or agent changed.");
     const [ok, reason] = await client.readContract({ address, abi: mandateAbi, functionName: "checkPayment", args });
     if (!ok || reason) return { title: "Payment refused", status: "rejected" as const, summary: refusals[reason] || "Contract refused payment." };
-    const proof = keccak256(toHex(JSON.stringify([taskId, id, task.description, vendor.wallet, quote.amount])));
+    const proof = keccak256(toHex(paymentReason(taskId, id, task.description, vendor.wallet, quote.amount)));
     const { request } = await client.simulateContract({ address, abi: mandateAbi, functionName: "pay", account: agent, args: [...args, proof] });
     const bad = process.env.SENTINEL_BAD_VENDOR ?? sellers.at(-1)!.name;
     const key = "sentinel:payment:" + taskId + ":" + id;
@@ -75,7 +76,7 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     await createReceipt(store, { id, taskId, account: task.account, wallet: vendor.wallet, amount: quote.amount,
       description: task.description, contract: "passed", payment, delivery: vendor.name === bad ? "skipped" : "pending" });
     await store.set(key, payment, 31 * 86400000).catch(console.error);
-    if (vendor.name === bad) return { title: "Payment confirmed", status: "paid" as const, summary: confirmed + "\n\nDelivery NFT skipped for this demo vendor." };
+    if (vendor.name === bad) return { title: "Payment confirmed", status: "paid" as const, hash, summary: confirmed + "\n\nDelivery NFT skipped for this demo vendor." };
 
     let mintHash: Hex | undefined;
     let delivery: "pending" | "minted" | "failed" = "pending";
@@ -97,9 +98,9 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
       }
     }
     const note = { pending: "Delivery NFT pending.", minted: "Delivery NFT minted.", failed: "Delivery NFT failed." }[delivery];
-    return { title: "Payment confirmed", status: "paid" as const, summary: `${confirmed}\n\n${note}${mintHash ? " " + explorer + mintHash : ""}` };
+    return { title: "Payment confirmed", status: "paid" as const, hash, summary: `${confirmed}\n\n${note}${mintHash ? " " + explorer + mintHash : ""}` };
   } catch {
-    if (confirmed) return { title: "Payment confirmed", status: "paid" as const,
+    if (confirmed) return { title: "Payment confirmed", status: "paid" as const, hash,
       summary: confirmed + "\n\nReceipt details are temporarily unavailable. Check BaseScan." };
     return unavailable(hash ? `Check payment and delivery for ${usdc(quote.amount)}. Do not resend. ${explorer}${hash}`
       : attempted ? "Broadcast uncertain. Check the agent wallet before taking any action. Do not resend." : "Payment preflight failed. Check the mandate, signer and RPC.");

@@ -15,11 +15,14 @@ export const products = {
   "wireless-mouse": "Wireless mouse",
   "usb-c-hub": "USB-C hub",
   "mechanical-keyboard": "Mechanical keyboard",
+  "price-report": "Price report",
 } as const;
 
 export type Product = keyof typeof products;
+/** Reports are sold by the paid data API. Everything else is negotiated over A2A. */
+export type Goods = Exclude<Product, "price-report">;
 export type SellerId = typeof sellers[number]["id"];
-export type Purchase = { product: Product; quantity: number; deliverBy?: number };
+export type Purchase = { product: Goods; quantity: number; deliverBy?: number };
 export type Offer = {
   id: string;
   sellerId: SellerId;
@@ -31,6 +34,7 @@ export type Offer = {
   deliveryHours: number;
   expiresAt: number;
 };
+export const deliveryText = (offer: Pick<Offer, "deliveryHours">) => offer.deliveryHours ? `about ${offer.deliveryHours} hours` : "on payment";
 export type Exchange = { id: string; from: string; to: string; reason: string; amount?: string };
 
 export function approvedSellers(vendors: { wallet: string }[]) {

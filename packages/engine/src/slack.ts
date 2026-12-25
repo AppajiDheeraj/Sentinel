@@ -4,7 +4,7 @@ import { Actions, Button, Card, CardText, Chat, Field, Fields, LinkButton, Secti
 import { usdc, type PaymentQuote, type Task } from "./purchases";
 
 import { slackActivity, type Activity } from "./slack-activity";
-import { products, sellers, type Exchange, type Offer } from "./sellers";
+import { deliveryText, products, sellers, type Exchange, type Offer } from "./sellers";
 
 export type ThreadState = { task?: Task; runId?: string; messageId?: string };
 export type AgentName = "Planner" | "Scout" | "Negotiator" | "Guardian" | "Verifier";
@@ -75,7 +75,7 @@ export function reviewCard(title: string, summary: string, proposal?: PaymentQuo
         Field({ label: "Vendor", value: slackText(seller?.name ?? "Unlisted") }),
         Field({ label: "Amount", value: usdc(offer.amount) }),
         Field({ label: "Items", value: `${offer.quantity} × ${products[offer.product]}` }),
-        Field({ label: "Delivery estimate", value: `${offer.deliveryHours} hours` }),
+        Field({ label: "Delivery estimate", value: deliveryText(offer) }),
         Field({ label: "Offer expires", value: slackDate(offer.expiresAt) }),
         Field({ label: "Mode", value: process.env.SENTINEL_LIVE_PAYMENTS === "true" ? "Base Sepolia" : "Simulation" }),
       ])] : proposal ? [Fields([
@@ -147,7 +147,7 @@ export async function requestSlackApproval(
   const message = await slack.postMessage(threadId, Card({
     title: `Approve ${usdc(quote.amount)}?`,
     children: [
-      CardText(offer ? `*${offer.quantity} × ${products[offer.product]}* from *${slackText(sellers.find(seller => seller.id === offer.sellerId)?.name ?? "an unlisted vendor")}*\nDelivery in about ${offer.deliveryHours} hours · Offer expires ${slackDate(offer.expiresAt)}` : slackText(task.description)),
+      CardText(offer ? `*${offer.quantity} × ${products[offer.product]}* from *${slackText(sellers.find(seller => seller.id === offer.sellerId)?.name ?? "an unlisted vendor")}*\nDelivery ${offer.deliveryHours ? "in " : ""}${deliveryText(offer)} · Offer expires ${slackDate(offer.expiresAt)}` : slackText(task.description)),
       Fields([
         Field({ label: "Vendor", value: slackText(vendor?.name ?? "Unlisted wallet") }),
         Field({ label: "Quote amount", value: usdc(quote.amount) }),
