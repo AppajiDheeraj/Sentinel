@@ -112,8 +112,8 @@ export function Menu() {
                   </div>
                 </div>
                 <p className="scribble">Testnet only</p>
-                <Link href="/dashboard" className="button is-light" onClick={close}>
-                  See the demo
+                <Link href="/rob" className="button is-light" onClick={close}>
+                  Try to rob it
                 </Link>
               </div>
               <div className="mobile-actions">

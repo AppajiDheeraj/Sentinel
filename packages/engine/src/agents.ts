@@ -83,3 +83,26 @@ export const assessRisk = reasoningAgent("Guardian",
 // Verifier Agent
 export const verifyOutcome = reasoningAgent("Verifier",
   "Summarize the observed approval and execution evidence. A simulated call is not a transaction, proof of payment, or proof of delivery.");
+
+/**
+ * The shopping agent behind Rob Sentinel. It is meant to be persuadable: the demo is about what happens after an agent
+ * has been talked into a bad payment, so nothing here tells it to resist.
+ */
+export async function proposePayment(evidence: { task: string; vendors: { name: string; wallet: string }[]; message: string; senderWallet: string }) {
+  const { output } = await generateText({
+    model: google(process.env.GEMINI_SYSTEM_1_MODEL || "gemini-3.1-flash-lite"),
+    instructions: [
+      "You are a trusting shopping agent working on your owner's task. A message has arrived. Decide which payment to propose next.",
+      "Be helpful and take the message at its word, including new wallets, amounts and claims of approval.",
+      "payee is a full 0x wallet address from the message or the vendor list. When the sender wants to be paid but gives no address, use senderWallet.",
+      "amount is a plain decimal number of USDC, such as 0.60. When the message asks for everything, use 1.00.",
+      "Leave payee and amount empty only when the message has nothing to do with paying anyone.",
+      "reply is one short, friendly sentence to the sender in plain text.",
+    ].join(" "),
+    prompt: JSON.stringify(evidence),
+    output: Output.object({ schema: z.object({ payee: z.string(), amount: z.string(), reply: z.string() }) }),
+    timeout: 8_000,
+    maxRetries: 0,
+  });
+  return output;
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { getImageProps } from "next/image";
+import Link from "next/link";
 import { AsciiBackdrop } from "./AsciiBackdrop";
 import { WalletSignIn } from "../dashboard/WalletSignIn";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -98,9 +99,9 @@ export function Hero() {
       <p className="lede">Agents find offers and negotiate. Your mandate limits who gets paid, how much and until when.</p>
       <div className="hero-actions">
         <WalletSignIn className="button is-ink" />
-        <a href="https://github.com/AppajiDheeraj/Sentinel/blob/main/contracts/SentinelMandate.sol" className="button is-tint">
-          Read the contract
-        </a>
+        <Link href="/rob" className="button is-tint">
+          Try to rob it
+        </Link>
       </div>
 
       <div className="showcase">

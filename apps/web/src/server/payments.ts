@@ -4,14 +4,14 @@ import { baseSepolia } from "viem/chains";
 import { chainClient, contractAddress } from "@sentinel/engine/config";
 import { activeSellers } from "@sentinel/engine/registry";
 import { mandateAbi, receiptAbi } from "@sentinel/engine/sentinel-abi";
-import { refusals } from "@sentinel/engine/mandate";
+import { refusals, simulatePayment } from "@sentinel/engine/mandate";
 import { sellers } from "@sentinel/engine/sellers";
 import { usdc, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import type { Store } from "./trust";
 import { paymentAgentKey } from "./agent-wallet";
 import { createReceipt, updateDelivery } from "./trust";
 
-const explorer = "https://sepolia.basescan.org/tx/";
+export const explorer = "https://sepolia.basescan.org/tx/";
 const unavailable = (summary: string) => ({ title: "Payment unavailable", status: "unavailable" as const, summary });
 
 function signer(key: string) {
@@ -104,4 +104,32 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
     return unavailable(hash ? `Check payment and delivery for ${usdc(quote.amount)}. Do not resend. ${explorer}${hash}`
       : attempted ? "Broadcast uncertain. Check the agent wallet before taking any action. Do not resend." : "Payment preflight failed. Check the mandate, signer and RPC.");
   }
+}
+
+/**
+ * Send a payment that the contract refuses, so the refusal is a public failed transaction instead of a read-only answer.
+ * Anything the contract would accept is returned unsent. Only gas is at stake: a reverted transaction moves no USDC.
+ */
+export async function sendRefusedPayment(store: Store, key: string, mandateId: string, quote: PaymentQuote) {
+  const wallet = signer(key);
+  const agent = wallet.account.address;
+  const verdict = await simulatePayment(quote, mandateId, agent);
+  if (verdict.status !== "rejected" || !verdict.code || verdict.code === "NotAgent") return { verdict };
+  const client = await chainClient();
+  let lock = await store.acquireLock("sentinel:pay-signer:" + agent, 30_000);
+  for (let tries = 0; !lock && tries < 10; tries++) {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    lock = await store.acquireLock("sentinel:pay-signer:" + agent, 30_000);
+  }
+  if (!lock) return { verdict };
+  let hash: Hex;
+  try {
+    // A fixed gas limit skips the estimate, which would reject a failing transaction before it is sent.
+    hash = await wallet.writeContract({ address: contractAddress("MANDATE"), abi: mandateAbi, functionName: "pay",
+      args: [BigInt(mandateId), quote.payee, BigInt(quote.amount), keccak256(toHex("Sentinel refusal proof"))], gas: BigInt(250_000) });
+  } finally {
+    await store.releaseLock(lock).catch(console.error);
+  }
+  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 30_000 }).catch(() => undefined);
+  return { verdict, hash, outcome: receipt?.status ?? "pending" as const };
 }
