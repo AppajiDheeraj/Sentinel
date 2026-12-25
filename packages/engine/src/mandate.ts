@@ -28,6 +28,11 @@ export const refusals = [
 const errors = ["", "NoSuchMandate", "MandatePausedError", "MandateEndedError", "MandateExpired",
   "VendorNotEligible", "TierNotAllowed", "ZeroAmount", "OverTierCap", "PaymentLimitReached", "OverBudget"];
 
+/** What the mandate can still pay out, read from the contract. */
+export async function leftToSpend(id: string) {
+  return String(await (await chainClient()).readContract({ address: contractAddress("MANDATE"), abi, functionName: "remaining", args: [BigInt(id)] }));
+}
+
 export async function checkMandate(quote: Quote) {
   const id = process.env.SENTINEL_MANDATE_ID;
   if (!id || !/^[0-9]{1,78}$/.test(id)

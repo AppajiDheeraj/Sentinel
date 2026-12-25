@@ -1,7 +1,7 @@
 import { createHook, sleep } from "workflow";
 import { assessRisk, planPurchase, reviewQuote, scoutVendors, verifyOutcome } from "@sentinel/engine/agents";
 import { escalate, judge, probe as probePayment } from "@sentinel/engine/guardian";
-import { simulatePayment } from "@sentinel/engine/mandate";
+import { leftToSpend, simulatePayment } from "@sentinel/engine/mandate";
 import { threadRefusal, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import { products, sellers, type Exchange, type Offer } from "@sentinel/engine/sellers";
 import { usdc } from "@sentinel/engine/purchases";
@@ -172,7 +172,7 @@ async function deliverData(task: Task, threadId: string, messageId: string, offe
   if (!bot || !product) return;
   await bot.initialize();
   const text = await collectReport(appOrigin(), product, hash, paymentReason(threadId, messageId, task.description, getAddress(offer.payee), offer.amount))
-    .catch(() => "The payment went through, but the data API did not return the report. The payment proof stays valid.");
+    .catch(() => "The payment went through, but the data API did not return the report. Nothing was paid twice.");
   await reply(bot, threadId, text);
 }
 deliverData.maxRetries = 0;
@@ -209,7 +209,8 @@ const sellerMessages = (offer: Offer, conversation: Exchange[] = []) => {
 /** Guardian's check of an eligible offer. An alarm sends the offer to the owner, even below the automatic limit. */
 async function guardOffer(task: Task, offer: Offer, conversation?: Exchange[]) {
   "use step";
-  const code = probePayment(task, offer);
+  // Earlier orders may have used part of the budget. If the contract cannot be read, the caller asks the owner.
+  const code = probePayment({ ...task, budget: task.mandateId ? await leftToSpend(task.mandateId) : task.budget }, offer);
   const model = await judge({ task: task.description, messages: sellerMessages(offer, conversation), quote: { payee: offer.payee, amount: offer.amount } });
   return {
     alarm: escalate(code, model),

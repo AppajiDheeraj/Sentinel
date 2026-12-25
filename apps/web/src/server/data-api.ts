@@ -37,29 +37,38 @@ const paymentRequired = (error: string) => Response.json({
   error, payTo: seller.wallet, amount: price, asset: "USDC", network, expiresAt: Date.now() + 30 * 60_000,
 }, { status: 402, headers: { "Cache-Control": "no-store" } });
 
-export async function serveReport(request: Request) {
+/** Each payment buys one report. The first request to present a valid proof uses it up. */
+type Claim = (proof: string) => Promise<boolean>;
+const claimOnce: Claim = async proof => (await (await import("./accounts")).accountStore()).setIfNotExists("sentinel:data-proof:" + proof, true);
+
+export async function serveReport(request: Request, claim = claimOnce) {
   const product = new URL(request.url).searchParams.get("product");
   if (!isGoods(product)) return Response.json({ error: "Choose a product from the catalog." }, { status: 400 });
   const header = request.headers.get(paymentHeader);
   if (!header) return paymentRequired("Payment required.");
-  if (!await paidFor(product, header).catch(() => false)) return paymentRequired("This payment does not cover the report.");
+  const proof = await paidFor(product, header).catch(() => undefined);
+  if (!proof) return paymentRequired("This payment does not cover the report.");
+  if (!await claim(proof)) return paymentRequired("This payment was already used.");
   return Response.json({ product, sellers: sellers.flatMap(({ id, name }) => {
     const listing = catalogs[id][product];
     return listing ? [{ name, opening: String(listing.list), negotiated: String(listing.volume), stock: listing.stock, deliveryHours: listing.hours }] : [];
   }) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
+/** Returns the payment this proof stands for, or nothing when it does not cover the report. */
 async function paidFor(product: Goods, header: string) {
-  if (header.length > 4_000) return false;
+  if (header.length > 4_000) return;
   const { hash, reason } = proofSchema.parse(JSON.parse(Buffer.from(header, "base64url").toString("utf8")));
   const [, , description] = z.array(z.string()).length(5).parse(JSON.parse(reason));
   // The reason names the report, so a payment for one product cannot unlock another.
-  if (planData(description) !== product) return false;
+  if (planData(description) !== product) return;
   const receipt = await (await chainClient()).getTransactionReceipt({ hash: hash as Hex });
   const mandate = contractAddress("MANDATE").toLowerCase();
-  return receipt.status === "success" && parseEventLogs({ abi: mandateAbi, eventName: "Paid", logs: receipt.logs }).some(log =>
+  const reasonHash = keccak256(toHex(reason));
+  const paid = receipt.status === "success" && parseEventLogs({ abi: mandateAbi, eventName: "Paid", logs: receipt.logs }).some(log =>
     log.address.toLowerCase() === mandate && log.args.vendor.toLowerCase() === seller.wallet &&
-    log.args.amount >= BigInt(price) && log.args.reasonHash === keccak256(toHex(reason)));
+    log.args.amount >= BigInt(price) && log.args.reasonHash === reasonHash);
+  return paid ? `${hash.toLowerCase()}:${reasonHash}` : undefined;
 }
 
 const reportUrl = (origin: string, product: Goods) => new URL(`${dataPath}?product=${product}`, origin);
