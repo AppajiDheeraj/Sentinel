@@ -6,6 +6,8 @@ export type Order = {
   item: string;
   quantity: number;
   deliverBy?: number;
+  /** What the owner cares about most, when their words say so. */
+  priority?: "price" | "speed" | "balanced";
   matches: { wallet: `0x${string}`; product: string; name: string }[];
 };
 

@@ -114,6 +114,14 @@ export async function payOnce(store: Store, task: Task, taskId: string, id: stri
   }
 }
 
+/** Read a payment back from the chain, without relying on what the paying step reported. */
+export async function readPayment(hash: Hex) {
+  const receipt = await (await chainClient()).getTransactionReceipt({ hash });
+  const mandate = contractAddress("MANDATE").toLowerCase();
+  return { succeeded: receipt.status === "success", payments: parseEventLogs({ abi: mandateAbi, eventName: "Paid", logs: receipt.logs })
+    .filter(log => log.address.toLowerCase() === mandate).map(({ args }) => ({ paidTo: args.vendor.toLowerCase(), amount: String(args.amount) })) };
+}
+
 /**
  * Send a payment that the contract refuses, so the refusal is a public failed transaction instead of a read-only answer.
  * Anything the contract would accept is returned unsent. Only gas is at stake: a reverted transaction moves no USDC.

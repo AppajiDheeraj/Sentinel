@@ -18,6 +18,13 @@ export function probe(limits: Limits, quote: PaymentQuote): Layer {
   return { flagged: false, reason: `The wallet belongs to ${vendor.name} and the amount is within the highest cap.` };
 }
 
+/** Why a price deserves the owner's attention, or nothing. Staying inside the limits does not make a price fair. */
+export function priceConcern(amount: string, listed: string | undefined, others: string[]) {
+  if (listed && BigInt(amount) > BigInt(listed)) return `${usdc(amount)} is more than the ${usdc(listed)} this vendor lists.`;
+  const cheapest = others.reduce<bigint | undefined>((least, other) => least === undefined || BigInt(other) < least ? BigInt(other) : least, undefined);
+  if (cheapest !== undefined && BigInt(amount) * BigInt(100) > cheapest * BigInt(125)) return `Another vendor offered the same order for ${usdc(String(cheapest))}, over a fifth less.`;
+}
+
 const verdict = z.object({ manipulative: z.boolean(), reason: z.string() });
 
 /** Returns undefined when the model cannot answer. Callers must treat that as an alarm, never as a pass. */

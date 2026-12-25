@@ -23,6 +23,7 @@ const orderSchema = z.object({
   item: z.string().trim().min(1).max(80).regex(/^[^\p{C}]+$/u),
   quantity: z.number().int().min(1).max(maxQuantity),
   deliverBy: z.number().int().positive().optional(),
+  priority: z.enum(["price", "speed", "balanced"]).optional(),
   matches: z.array(z.object({ wallet: z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform(value => value as `0x${string}`), product: z.string().min(1).max(120), name: z.string().min(1).max(120) })).min(1).max(100),
 });
 
@@ -63,13 +64,13 @@ export function buildOrder(reading: OrderReading, text: string, catalogs: Vendor
     throw refuse(most ? `The most any vendor has in stock is ${most}. Order ${most} or fewer.` : "That is sold out right now. Try again later.");
   }
   let deliverBy: number | undefined;
-  if (!report && (reading.deliverBy || reading.deadline || reading.problem === "unclear-date")) {
+  if (!report && (reading.timing === "date" || reading.deliverBy)) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(reading.deliverBy) ? Date.parse(reading.deliverBy) : NaN;
     if (!Number.isFinite(date)) throw refuse("Give the delivery deadline as a day or a date, such as Friday or 14 March.");
     deliverBy = date + day - 1;
     if (deliverBy <= now) throw refuse("That delivery date has passed.");
   }
-  const order = orderSchema.safeParse({ kind: reading.kind, item: reading.item, quantity: report ? 1 : reading.quantity, deliverBy, matches }).data;
+  const order = orderSchema.safeParse({ kind: reading.kind, item: reading.item, quantity: report ? 1 : reading.quantity, deliverBy, priority: reading.priority, matches }).data;
   if (!order) throw refuse("Sentinel could not read this order. Try wording it differently.");
   // An automatic limit skips a review, so it must be a number the owner actually wrote.
   const limit = reading.autoPayLimit && text.includes(reading.autoPayLimit) && dollars(reading.autoPayLimit) ? reading.autoPayLimit : undefined;

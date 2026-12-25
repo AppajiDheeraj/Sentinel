@@ -68,7 +68,7 @@ If you cannot fill the order, answer `{ "kind": "declined", "reason": "…" }`. 
 
 ### `counter`
 
-The quote fields again, plus your `offer` and the `amount` the buyer would like to pay. Answer with a new offer at that price, a price in between, or your last one.
+The quote fields again, plus your `offer` and the `amount` the buyer would like to pay. Answer with a new offer at that price, a price in between, or your last one. You can receive up to two counteroffers for one order. The buyer's agent chooses each amount.
 
 ### `accept`
 

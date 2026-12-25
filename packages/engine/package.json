@@ -17,6 +17,7 @@
     "./config": "./src/config.ts",
     "./sentinel-abi": "./src/sentinel-abi.ts",
     "./agents": "./src/agents.ts",
+    "./buying": "./src/buying.ts",
     "./guardian": "./src/guardian.ts",
     "./mandate": "./src/mandate.ts",
     "./slack": "./src/slack.ts",

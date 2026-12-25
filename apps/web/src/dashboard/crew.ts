@@ -8,11 +8,11 @@ export type CrewMember = { id: AgentId; name: string; role: string; shape: strin
 
 export const CREW: Record<AgentId, CrewMember> = {
   sentinel: { id: "sentinel", name: "Sentinel", role: "Router", shape: "nuage", color: "encre", blurb: "Routes requests and brings payment proposals to you." },
-  planner: { id: "planner", name: "Planner", role: "Purchase planning", shape: "squircle", color: "bleu", blurb: "Breaks the task into purchasing steps within your limits." },
-  scout: { id: "scout", name: "Scout", role: "Vendor review", shape: "goutte", color: "turquoise", blurb: "Reads the vendor list and flags missing evidence." },
-  negotiator: { id: "negotiator", name: "Negotiator", role: "Quote review", shape: "capsule", color: "ambre", blurb: "Exchanges offers with sellers and compares their commercial terms." },
-  guardian: { id: "guardian", name: "Guardian", role: "Risk review", shape: "hexagone", color: "violet", blurb: "Surfaces vendor, wallet, and spending risks before you decide." },
-  verifier: { id: "verifier", name: "Verifier", role: "Outcome review", shape: "galet", color: "vert", blurb: "Summarizes the recorded payment outcome or refusal." },
+  planner: { id: "planner", name: "Planner", role: "Purchase planning", shape: "squircle", color: "bleu", blurb: "Reads your request and works out what to buy, how many and by when." },
+  scout: { id: "scout", name: "Scout", role: "Vendor review", shape: "goutte", color: "turquoise", blurb: "Chooses which vendors to ask, from their reviews, stock and prices." },
+  negotiator: { id: "negotiator", name: "Negotiator", role: "Quote review", shape: "capsule", color: "ambre", blurb: "Haggles with vendors and picks the best offer." },
+  guardian: { id: "guardian", name: "Guardian", role: "Risk review", shape: "hexagone", color: "violet", blurb: "Checks the wallet, limits and price, and reads vendor messages for scams." },
+  verifier: { id: "verifier", name: "Verifier", role: "Outcome review", shape: "galet", color: "vert", blurb: "Reads the transaction and checks it against what was agreed." },
 };
 
 export const agentId = (name: AgentName) => name.toLowerCase() as AgentId;

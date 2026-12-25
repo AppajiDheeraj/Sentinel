@@ -1,6 +1,6 @@
 import { createHook, sleep } from "workflow";
 import { assessRisk, planPurchase, reviewQuote, scoutVendors, verifyOutcome } from "@sentinel/engine/agents";
-import { escalate, judge, probe as probePayment } from "@sentinel/engine/guardian";
+import { escalate, judge, priceConcern, probe as probePayment } from "@sentinel/engine/guardian";
 import { leftToSpend, simulatePayment } from "@sentinel/engine/mandate";
 import { threadRefusal, type PaymentQuote, type Task } from "@sentinel/engine/purchases";
 import { hostedSeller, productName, sellerIdOf, sellerName, type Exchange, type Offer } from "@sentinel/engine/sellers";
@@ -152,6 +152,25 @@ async function collectOffers(task: Task, threadId: string) {
   return negotiatePurchase(task, appOrigin(), task.tierCaps ? {} : await withStore(store => tierSpent(store, threadId)));
 }
 
+/** Verifier reads the transaction itself and compares it with what was agreed. Its report never changes the outcome. */
+async function checkOutcome(offer: Offer, outcome: Outcome) {
+  "use step";
+  const { grounded, verifyPurchase } = await import("@sentinel/engine/buying");
+  const { readPayment } = await import("./payments");
+  const paid = outcome.hash ? await readPayment(outcome.hash as `0x${string}`).catch(() => undefined) : undefined;
+  const matches = paid?.succeeded && paid.payments.some(payment => payment.paidTo === offer.payee && payment.amount === offer.amount);
+  // Code compares wallets and amounts. The agent weighs the whole picture and explains it.
+  const mismatch = outcome.status === "paid" && paid && !matches ? "The transaction does not show the agreed payment. Check it on BaseScan before relying on this order." : undefined;
+  const transaction = paid ? { ...paid, payments: paid.payments.map(({ paidTo, amount }) => ({ paidTo, total: usdc(amount) })) } : outcome.hash ? "could not be read" : "none";
+  const evidence = { agreed: { quantity: offer.quantity, total: usdc(offer.amount), wallet: offer.payee },
+    outcome: { result: outcome.title, realPayments: process.env.SENTINEL_LIVE_PAYMENTS === "true", detail: outcome.summary }, transaction };
+  const report = await verifyPurchase(evidence);
+  const summary = grounded(report?.summary, evidence);
+  if (mismatch) return mismatch;
+  return `${report?.consistent === false ? "Something does not add up. " : ""}${summary?.slice(0, 500) ?? outcome.summary}`;
+}
+checkOutcome.maxRetries = 0;
+
 /** A data order skips negotiation: the paid API names its own price in an HTTP 402 answer. */
 async function quoteData(task: Task) {
   "use step";
@@ -226,14 +245,15 @@ const sellerMessages = (offer: Offer, conversation: Exchange[] = []) => {
 };
 
 /** Guardian's check of an eligible offer. An alarm sends the offer to the owner, even below the automatic limit. */
-async function guardOffer(task: Task, offer: Offer, conversation?: Exchange[]) {
+async function guardOffer(task: Task, offer: Offer, backups: Offer[], listed?: string, conversation?: Exchange[]) {
   "use step";
   // Earlier orders may have used part of the budget. If the contract cannot be read, the caller asks the owner.
   const code = probePayment({ ...task, budget: task.mandateId ? await leftToSpend(task.mandateId) : task.budget }, offer);
+  const price = priceConcern(offer.amount, listed, backups.map(backup => backup.amount));
   const model = await judge({ task: task.description, messages: sellerMessages(offer, conversation), quote: { payee: offer.payee, amount: offer.amount } });
   return {
-    alarm: escalate(code, model),
-    text: `Wallet and limit check: ${code.reason} Message check: ${model ? model.reason : "Unavailable, so the owner decides."}`,
+    alarm: !!price || escalate(code, model),
+    text: `Wallet and limit check: ${code.reason} ${price ? `Price check: ${price} ` : ""}Message check: ${model ? model.reason : "Unavailable, so the owner decides."}`,
   };
 }
 
@@ -284,6 +304,7 @@ export async function purchaseWorkflow(run: Run) {
   let offer: Offer | undefined = run.fallback?.offer;
   let backups: Offer[] = run.fallback?.backups ?? [];
   let conversation: Exchange[] | undefined;
+  let listed: string | undefined;
   let contextNotes: AgentNote[] = run.fallback ? [{ agent: "Negotiator", text: `${run.fallback.refused} was refused, so Sentinel confirmed the next best offer over A2A.` }] : [];
   if (offer) quote = offer;
   const unavailable = "Assessment unavailable.";
@@ -306,15 +327,16 @@ export async function purchaseWorkflow(run: Run) {
       await report(threadId, messageId, { title: "Negotiation unavailable", status: "unavailable", summary: "Could not read vendor registry or negotiation state. No payment attempted." });
       return;
     }
-    ({ offer, conversation, backups } = result);
+    ({ offer, conversation, backups, listed } = result);
     await keepShortlist(threadId, result.candidates);
     const probe = result.invalid[0];
     const probeVerdict = probe && await checkInvalidOffer(task, messageId, probe, conversation);
     contextNotes = [
       { agent: "Planner", text: task.order
-        ? `Source ${task.order.quantity} ${task.order.item}${task.order.deliverBy ? ` by ${new Date(task.order.deliverBy).toISOString().slice(0, 10)}` : ""}.`
+        ? `Read the order as ${task.order.quantity} ${task.order.item}${task.order.deliverBy ? ` by ${new Date(task.order.deliverBy).toISOString().slice(0, 10)}` : ""}.${task.order.priority === "speed" ? " Speed matters most to the owner." : task.order.priority === "price" ? " Price matters most to the owner." : ""}`
         : "This task has no order. Create a new task and say what to buy." },
-      { agent: "Scout", text: `Eligible seller agents: ${result.selected.map(seller => seller.name).join(", ") || "none"}.` },
+      ...(result.notes.some(note => note.agent === "Scout") ? [] : [{ agent: "Scout" as const, text: "No vendor is eligible for this order." }]),
+      ...result.notes,
       ...(probeVerdict ? [{ agent: "Guardian" as const, text: `${probeVerdict.guardian} ${probeVerdict.contract}` }] : []),
     ];
     if (!offer) {
@@ -345,8 +367,8 @@ export async function purchaseWorkflow(run: Run) {
     return;
   }
 
-  const guarded = offer && await guardOffer(task, offer, conversation ?? run.fallback?.conversation).catch(() => ({ alarm: true, text: "Assessment unavailable, so the owner decides." }));
-  const [negotiation, risk] = guarded ? [data ? "The data API set this price with HTTP 402." : "Commercial terms agreed over A2A.", threadRefusal(task, quote, Date.now()) ?? guarded.text] : await Promise.all([
+  const guarded = offer && await guardOffer(task, offer, backups, listed, conversation ?? run.fallback?.conversation).catch(() => ({ alarm: true, text: "Assessment unavailable, so the owner decides." }));
+  const [negotiation, risk] = guarded ? [data ? "The data API set this price with HTTP 402." : undefined, threadRefusal(task, quote, Date.now()) ?? guarded.text] : await Promise.all([
     negotiate(task, request, quote).catch(() => unavailable),
     guard(task, request, quote).catch(() => unavailable),
   ]);
@@ -358,7 +380,7 @@ export async function purchaseWorkflow(run: Run) {
   const flagged = contextNotes.find(note => note.agent === "Guardian");
   const reviewNotes: AgentNote[] = [
     ...contextNotes.filter(note => note !== flagged), { agent: "Guardian", text: [risk, flagged && `Vendor refused: ${flagged.text}`].filter(Boolean).join("\n\n") },
-    { agent: "Negotiator", text: negotiation },
+    ...(negotiation ? [{ agent: "Negotiator" as const, text: negotiation }] : []),
   ];
   const automatic = !!(offer && !guarded?.alarm && task.autoPayLimit && BigInt(quote.amount) <= BigInt(task.autoPayLimit));
   if (automatic) {
@@ -372,7 +394,7 @@ export async function purchaseWorkflow(run: Run) {
     await report(threadId, messageId, {
       ...result, offer, conversation,
       summary: task.buyer ? result.summary : `Automatic simulation within your configured limit. ${result.summary}\n\nUSDC moved: 0.\n\nOrder confirmation: pending payment. Delivery: pending order confirmation.`,
-      notes: [...reviewNotes, { agent: "Verifier", text: result.summary }],
+      notes: [...reviewNotes, { agent: "Verifier", text: await checkOutcome(offer!, result).catch(() => result.summary) }],
     }, quote);
     await settle(task, offer, result);
     if (data && result.status === "paid") await deliverData(task, threadId, messageId, offer!, result.hash);
@@ -416,7 +438,7 @@ export async function purchaseWorkflow(run: Run) {
     result = await executeApproved(threadId, task, quote, deadline, offer, false, true, messageId);
   }
   const summary = !expired && decision === true
-    ? offer || task.buyer ? result.summary : await verify(result.summary).catch(() => unavailable)
+    ? offer ? await checkOutcome(offer, result).catch(() => result.summary) : task.buyer ? result.summary : await verify(result.summary).catch(() => unavailable)
     : undefined;
   const receipt: Outcome = { ...result, offer, conversation, summary: task.buyer ? result.summary : `${result.summary}\n\nUSDC moved: 0.${offer && result.status === "passed" ? "\n\nOrder confirmation: pending payment. Delivery: pending order confirmation." : ""}`,
     notes: [...reviewNotes, ...(summary ? [{ agent: "Verifier" as const, text: summary }] : [])] };
