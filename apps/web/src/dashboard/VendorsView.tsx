@@ -1,11 +1,12 @@
 "use client";
 
 import { ArrowLeft, ExternalLink } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { vendorMascot } from "./crew";
 import { TIERS } from "@sentinel/engine/trust";
 import { AgentAvatar } from "./Avatar";
-import { api, formatUsdc, shortWallet, type Catalogs, type VendorRecord } from "./api";
+import { api, call, formatUsdc, shortWallet, type Catalogs, type VendorRecord } from "./api";
 
 export function VendorsView({ vendors, profileId, onBack }: {
   vendors: VendorRecord[];
@@ -15,6 +16,10 @@ export function VendorsView({ vendors, profileId, onBack }: {
   const [profile, setProfile] = useState<VendorRecord>();
   const [error, setError] = useState("");
   const [catalogs, setCatalogs] = useState<Catalogs>();
+  const [curator, setCurator] = useState(false);
+  useEffect(() => {
+    void call<{ curator: boolean }>("/api/vendors/curator").then(result => setCurator(result.curator)).catch(() => setCurator(false));
+  }, []);
   // Stock moves as people buy, so keep reading it while this view is open.
   useEffect(() => {
     let active = true;
@@ -46,6 +51,7 @@ export function VendorsView({ vendors, profileId, onBack }: {
   return (
     <div className="page">
       <p className="page-lead">Verified vendors on Base Sepolia. Review completed payments to change vendor tiers.</p>
+      {curator && <p><Link href="/curator" className="btn secondary">Review vendor applications</Link></p>}
       {!vendors.length && <span>No verified active vendors.</span>}
       <ul className="tile-grid vendor-grid">
         {vendors.map(vendor => <li key={vendor.id}><VendorCard vendor={vendor} items={catalogs && (catalogs[vendor.id] ?? [])} /></li>)}

@@ -96,6 +96,10 @@ export async function readSeller(id: SellerId) {
 
 let cache: ReturnType<typeof loadRegistry> | undefined;
 let until = 0;
+export function invalidateRegistry() {
+  until = 0;
+}
+
 export function activeSellers(fresh = false) {
   if (fresh || !cache || Date.now() >= until) {
     until = Date.now() + 5000;
