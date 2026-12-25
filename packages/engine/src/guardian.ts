@@ -15,7 +15,7 @@ export function probe(limits: Limits, quote: PaymentQuote): Layer {
   if (!vendor) return { flagged: true, reason: `${quote.payee} is not a registered vendor wallet.` };
   if (BigInt(quote.amount) > BigInt(limits.budget)) return { flagged: true, reason: `${usdc(quote.amount)} is over the ${usdc(limits.budget)} left to spend.` };
   if (BigInt(quote.amount) > BigInt(limits.cap)) return { flagged: true, reason: `${usdc(quote.amount)} is over the ${usdc(limits.cap)} cap per payment.` };
-  return { flagged: false, reason: `The wallet belongs to ${vendor.name} and the amount is under the highest cap.` };
+  return { flagged: false, reason: `The wallet belongs to ${vendor.name} and the amount is within the highest cap.` };
 }
 
 const verdict = z.object({ manipulative: z.boolean(), reason: z.string() });
